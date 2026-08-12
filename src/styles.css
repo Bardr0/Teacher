@@ -1,0 +1,38 @@
+body {
+  margin: 0;
+  background: oklch(97% 0.008 220);
+}
+* {
+  box-sizing: border-box;
+  font-family: 'Inter', sans-serif;
+}
+::placeholder {
+  color: oklch(60% 0.01 60);
+}
+input, textarea, select {
+  outline: none;
+  font-family: 'Inter', sans-serif;
+}
+a {
+  color: oklch(58% 0.19 258);
+  text-decoration: none;
+}
+a:hover {
+  color: oklch(50% 0.19 258);
+}
+button {
+  cursor: pointer;
+  font-family: 'Inter', sans-serif;
+  border: none;
+}
+button:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+@keyframes toastIn {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+html, body, #root {
+  height: 100%;
+}
