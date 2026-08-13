@@ -1,6 +1,8 @@
+import { useState } from 'react';
 import type { CSSProperties } from 'react';
 import type { AppState } from '../state';
 import type { Actions } from '../useApp';
+import { useAuth } from '../hooks/useAuth';
 
 const fieldLabel: CSSProperties = { fontSize: 13, fontWeight: 600, color: 'oklch(45% 0.01 60)' };
 const fieldInput: CSSProperties = {
@@ -16,10 +18,41 @@ const PLANS = [
 ];
 
 export default function AuthScreen({ state, actions: a }: { state: AppState; actions: Actions }) {
+  const { signIn, signUpAlumno } = useAuth();
+  const [loginEmail, setLoginEmail] = useState('');
+  const [loginPassword, setLoginPassword] = useState('');
+  const [loginError, setLoginError] = useState('');
+  const [loginSubmitting, setLoginSubmitting] = useState(false);
+  const [registerError, setRegisterError] = useState('');
+  const [registerInfo, setRegisterInfo] = useState('');
+  const [registerSubmitting, setRegisterSubmitting] = useState(false);
+
+  async function handleLoginSubmit() {
+    setLoginError('');
+    setLoginSubmitting(true);
+    const { error } = await signIn(loginEmail, loginPassword);
+    if (error) setLoginError(error.message);
+    setLoginSubmitting(false);
+  }
+
+  async function handleAlumnoRegisterSubmit() {
+    setRegisterError('');
+    setRegisterInfo('');
+    setRegisterSubmitting(true);
+    const { data, error } = await signUpAlumno(state.authForm.email, state.authForm.password, state.authForm.name);
+    if (error) {
+      setRegisterError(error.message);
+    } else if (!data.session) {
+      setRegisterInfo('Revisa tu correo y confirma tu cuenta antes de iniciar sesión.');
+    }
+    setRegisterSubmitting(false);
+  }
+
   const showLoginForm = state.authMode === 'login';
   const showRegisterForm = state.authMode === 'registro' && state.authStep === 'form';
   const showPlanStep = state.authMode === 'registro' && state.authStep === 'plan';
-  const showPaymentStep = state.authMode === 'registro' && state.authStep === 'pago';
+  const showPaymentStep = state.authMode === 'registro' && state.authStep === 'pago' && !state.profesorOnboardingDone;
+  const showConfirmPendingStep = state.authMode === 'registro' && state.authStep === 'pago' && state.profesorOnboardingDone;
   const isAuthRoleProfesor = state.authRole === 'profesor';
   const selectedPlan = PLANS.find((p) => p.key === state.selectedPlanKey);
 
@@ -85,14 +118,16 @@ export default function AuthScreen({ state, actions: a }: { state: AppState; act
             <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
               <div>
                 <label style={fieldLabel}>Correo</label>
-                <input type="text" value={state.authForm.email} onChange={a.setAuthEmail} placeholder="tu@correo.com" style={fieldInput} />
+                <input type="email" required value={loginEmail} onChange={(e) => setLoginEmail(e.target.value)} placeholder="tu@correo.com" style={fieldInput} />
               </div>
               <div>
                 <label style={fieldLabel}>Contraseña</label>
-                <input type="password" value={state.authForm.password} onChange={a.setAuthPassword} placeholder="••••••••" style={fieldInput} />
+                <input type="password" required value={loginPassword} onChange={(e) => setLoginPassword(e.target.value)} placeholder="••••••••" style={fieldInput} />
               </div>
-              {state.authError && <div style={{ fontSize: 13, color: 'oklch(55% 0.18 25)' }}>{state.authError}</div>}
-              <button style={primaryBtn} onClick={a.submitLogin}>Entrar</button>
+              {loginError && <div style={{ fontSize: 13, color: 'oklch(55% 0.18 25)' }}>{loginError}</div>}
+              <button style={primaryBtn} onClick={handleLoginSubmit} disabled={loginSubmitting}>
+                {loginSubmitting ? 'Entrando...' : 'Entrar'}
+              </button>
               <div style={{ fontSize: 12, color: 'oklch(50% 0.01 60)', textAlign: 'center', marginTop: 4 }}>
                 Cuenta demo — se inicia sesión con datos ya cargados.
               </div>
@@ -119,8 +154,19 @@ export default function AuthScreen({ state, actions: a }: { state: AppState; act
                 <label style={fieldLabel}>Contraseña</label>
                 <input type="password" value={state.authForm.password} onChange={a.setAuthPassword} placeholder="Mínimo 6 caracteres" style={fieldInput} />
               </div>
-              {state.authError && <div style={{ fontSize: 13, color: 'oklch(55% 0.18 25)' }}>{state.authError}</div>}
-              <button style={primaryBtn} onClick={a.submitRegister}>{isAuthRoleProfesor ? 'Continuar' : 'Crear cuenta gratis'}</button>
+              {(isAuthRoleProfesor ? state.authError : registerError) && (
+                <div style={{ fontSize: 13, color: 'oklch(55% 0.18 25)' }}>{isAuthRoleProfesor ? state.authError : registerError}</div>
+              )}
+              {!isAuthRoleProfesor && registerInfo && (
+                <div style={{ fontSize: 13, color: 'oklch(45% 0.1 165)' }}>{registerInfo}</div>
+              )}
+              <button
+                style={primaryBtn}
+                onClick={isAuthRoleProfesor ? a.submitRegister : handleAlumnoRegisterSubmit}
+                disabled={!isAuthRoleProfesor && registerSubmitting}
+              >
+                {isAuthRoleProfesor ? 'Continuar' : registerSubmitting ? 'Creando cuenta...' : 'Crear cuenta gratis'}
+              </button>
               {!isAuthRoleProfesor && (
                 <div style={{ fontSize: 12, color: 'oklch(50% 0.01 60)', textAlign: 'center', marginTop: 4 }}>
                   Gratis. Luego vinculas a tu profesor con un código.
@@ -177,6 +223,15 @@ export default function AuthScreen({ state, actions: a }: { state: AppState; act
               <button style={primaryBtn} onClick={a.submitPayment} disabled={state.paying}>
                 {state.paying ? 'Procesando...' : 'Pagar y activar cuenta'}
               </button>
+            </div>
+          )}
+
+          {showConfirmPendingStep && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10, textAlign: 'center', padding: '12px 0' }}>
+              <div style={{ fontFamily: "'Sora',sans-serif", fontWeight: 700, fontSize: 17 }}>Cuenta creada</div>
+              <div style={{ fontSize: 14, color: 'oklch(45% 0.01 60)', lineHeight: 1.5 }}>
+                Revisa tu correo y confirma tu cuenta para poder iniciar sesión.
+              </div>
             </div>
           )}
         </div>

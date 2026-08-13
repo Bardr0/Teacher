@@ -1,6 +1,7 @@
 import type { AppState } from '../state';
 import type { Actions } from '../useApp';
 import type { PaymentStatus, Tab } from '../types';
+import { useAuth } from '../hooks/useAuth';
 
 const TABS: [Tab, string, string][] = [
   ['tareas', 'Tareas', 'TA'],
@@ -18,6 +19,7 @@ const PAYMENT_BADGE: Record<PaymentStatus, { bg: string; color: string; label: s
 };
 
 export default function Sidebar({ state, actions: a, isTeacher }: { state: AppState; actions: Actions; isTeacher: boolean }) {
+  const { signOut } = useAuth();
   const sidebarExpanded = !state.sidebarCollapsed;
   const roleLabel = isTeacher ? 'Profesor' : 'Alumno';
   const currentUserName = isTeacher ? state.teacher.name : state.student.name;
@@ -116,14 +118,9 @@ export default function Sidebar({ state, actions: a, isTeacher }: { state: AppSt
         <button style={{ background: 'none', textAlign: 'left', fontSize: 13, color: 'oklch(88% 0.02 190)', fontWeight: 600, display: 'flex', alignItems: 'center', gap: 8 }} onClick={a.openSettings}>
           <span>⚙</span>{sidebarExpanded && <span>Configuración</span>}
         </button>
-        <button style={{ background: 'none', textAlign: 'left', fontSize: 13, color: 'oklch(88% 0.02 190)', fontWeight: 600, display: 'flex', alignItems: 'center', gap: 8 }} onClick={a.logout}>
+        <button style={{ background: 'none', textAlign: 'left', fontSize: 13, color: 'oklch(88% 0.02 190)', fontWeight: 600, display: 'flex', alignItems: 'center', gap: 8 }} onClick={() => { signOut(); a.logout(); }}>
           <span>⎋</span>{sidebarExpanded && <span>Cerrar sesión</span>}
         </button>
-        {sidebarExpanded && (
-          <button style={{ background: 'none', textAlign: 'left', fontSize: 12, color: 'oklch(68% 0.03 190)', marginTop: 2 }} onClick={a.toggleDemoRole}>
-            Modo demo: ver como {isTeacher ? 'Alumno' : 'Profesor'}
-          </button>
-        )}
       </div>
     </div>
   );

@@ -66,7 +66,9 @@ export default function Modals({ state, actions: a, isTeacher, entity }: { state
                     <span style={{ fontSize: 13, color: 'oklch(48% 0.01 60)' }}>días de vigencia</span>
                   </div>
                 )}
-                <button style={{ ...primaryBtn, marginTop: 6 }} onClick={a.generateCode}>Generar código</button>
+                <button style={{ ...primaryBtn, marginTop: 6 }} onClick={a.generateCode} disabled={state.generatingCode}>
+                  {state.generatingCode ? 'Generando...' : 'Generar código'}
+                </button>
               </div>
             )}
           </div>

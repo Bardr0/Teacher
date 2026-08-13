@@ -110,7 +110,6 @@ export interface StudentProfile {
 }
 
 export type Role = 'profesor' | 'alumno' | null;
-export type Screen = 'auth' | 'app';
 export type AuthMode = 'login' | 'registro';
 export type AuthStep = 'form' | 'plan' | 'pago';
 export type Tab = 'tareas' | 'examenes' | 'material' | 'calificaciones' | 'chat' | 'pagos';

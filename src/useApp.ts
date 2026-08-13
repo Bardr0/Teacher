@@ -1,12 +1,13 @@
 import { useRef, useState, type ChangeEvent } from 'react';
 import { type AppState, initialState } from './state';
 import { seedMateo } from './seed';
-import { fmtDate, todayIso } from './utils';
-import type { Profesor, Student, Tab } from './types';
+import { addDays, fmtDate, todayIso } from './utils';
+import type { Profesor, Role, Student, Tab } from './types';
+import { generarCodigo } from './lib/codigosService';
 
 type Updater = Partial<AppState> | ((s: AppState) => Partial<AppState>);
 
-export function useApp() {
+export function useApp(realRole: Role) {
   const [state, setState] = useState<AppState>(initialState);
   const toastTimer = useRef<number | undefined>(undefined);
 
@@ -22,7 +23,7 @@ export function useApp() {
 
   function closeModals() {
     patch({
-      showCodeModal: false, generatedCode: null, showAddProfesorModal: false, addCodeError: '',
+      showCodeModal: false, generatedCode: null, generatingCode: false, showAddProfesorModal: false, addCodeError: '',
       showPayModal: false, payingBoletaId: null, showGradeModal: false, gradingId: null,
       showSubmitModal: false, submittingId: null, submitDraft: '', submitFileName: '', showSettings: false,
     });
@@ -62,27 +63,12 @@ export function useApp() {
   function setCardExp(e: ChangeEvent<HTMLInputElement>) { patch((s) => ({ cardForm: { ...s.cardForm, exp: e.target.value } })); }
   function setCardCvv(e: ChangeEvent<HTMLInputElement>) { patch((s) => ({ cardForm: { ...s.cardForm, cvv: e.target.value } })); }
 
-  function submitLogin() {
-    const { email, password } = state.authForm;
-    if (!email.includes('@')) { patch({ authError: 'Ingresa un correo válido.' }); return; }
-    if (password.length < 4) { patch({ authError: 'Ingresa tu contraseña.' }); return; }
-    patch((s) => ({
-      screen: 'app', role: s.authRole, authError: '',
-      selectedStudentId: s.students[0]?.id ?? null,
-      selectedProfesorId: s.profesores[0]?.id ?? null, activeTab: 'tareas',
-    }));
-  }
-
   function submitRegister() {
     const f = state.authForm;
     if (!f.name.trim()) { patch({ authError: 'Ingresa tu nombre.' }); return; }
     if (!f.email.includes('@')) { patch({ authError: 'Ingresa un correo válido.' }); return; }
     if (f.password.length < 6) { patch({ authError: 'La contraseña debe tener al menos 6 caracteres.' }); return; }
-    if (state.authRole === 'profesor') {
-      patch({ authStep: 'plan', authError: '' });
-    } else {
-      patch({ screen: 'app', role: 'alumno', profesores: [], selectedProfesorId: null, authError: '' });
-    }
+    patch({ authStep: 'plan', authError: '' });
   }
 
   function selectPlan(key: 'mensual' | 'semestral') { return () => patch({ selectedPlanKey: key, authStep: 'pago' }); }
@@ -97,7 +83,7 @@ export function useApp() {
         ? { name: 'Plan Semestral', price: 'S/ 259.00 / semestre', renews: '11 feb 2027' }
         : { name: 'Plan Mensual', price: 'S/ 49.00 / mes', renews: '11 set 2026' };
       patch((s) => ({
-        screen: 'app', role: 'profesor', paying: false,
+        paying: false, profesorOnboardingDone: true,
         teacher: { ...s.teacher, name: s.authForm.name, email: s.authForm.email, phone: s.authForm.phone, plan },
         students: [], selectedStudentId: null,
       }));
@@ -105,9 +91,11 @@ export function useApp() {
   }
 
   function logout() {
-    patch({ screen: 'auth', role: null, authMode: 'login', authForm: { name: '', email: '', phone: '', password: '' }, authStep: 'form', authError: '' });
+    patch({
+      authMode: 'login', authForm: { name: '', email: '', phone: '', password: '' }, authStep: 'form', authError: '',
+      profesorOnboardingDone: false,
+    });
   }
-  function toggleDemoRole() { patch((s) => ({ role: s.role === 'profesor' ? 'alumno' : 'profesor' })); }
 
   // ---- selection / tabs ----
   function selectStudent(id: number) { return () => patch({ selectedStudentId: id, activeTab: 'tareas', menuExpanded: true }); }
@@ -116,23 +104,23 @@ export function useApp() {
 
   function getSelStudent(): Student | undefined { return state.students.find((s) => s.id === state.selectedStudentId); }
   function getSelProfesor(): Profesor | undefined { return state.profesores.find((p) => p.id === state.selectedProfesorId); }
-  function getSelEntity(): Student | Profesor | undefined { return state.role === 'profesor' ? getSelStudent() : getSelProfesor(); }
+  function getSelEntity(): Student | Profesor | undefined { return realRole === 'profesor' ? getSelStudent() : getSelProfesor(); }
 
-  function openAddAction() { return state.role === 'profesor' ? () => patch({ showCodeModal: true }) : () => patch({ showAddProfesorModal: true }); }
+  function openAddAction() { return realRole === 'profesor' ? () => patch({ showCodeModal: true }) : () => patch({ showAddProfesorModal: true }); }
   function openSettings() {
-    const src = state.role === 'profesor' ? state.teacher : state.student;
+    const src = realRole === 'profesor' ? state.teacher : state.student;
     patch({ showSettings: true, settingsForm: { name: src.name, email: src.email, phone: src.phone } });
   }
   function setSettingsName(e: ChangeEvent<HTMLInputElement>) { patch((s) => ({ settingsForm: { ...s.settingsForm, name: e.target.value } })); }
   function setSettingsEmail(e: ChangeEvent<HTMLInputElement>) { patch((s) => ({ settingsForm: { ...s.settingsForm, email: e.target.value } })); }
   function setSettingsPhone(e: ChangeEvent<HTMLInputElement>) { patch((s) => ({ settingsForm: { ...s.settingsForm, phone: e.target.value } })); }
   function saveSettings() {
-    if (state.role === 'profesor') patch((s) => ({ teacher: { ...s.teacher, ...s.settingsForm }, showSettings: false }));
+    if (realRole === 'profesor') patch((s) => ({ teacher: { ...s.teacher, ...s.settingsForm }, showSettings: false }));
     else patch((s) => ({ student: { ...s.student, ...s.settingsForm }, showSettings: false }));
     toast('Datos actualizados.');
   }
   function toggleNotifKey(k: 'tareas' | 'mensajes' | 'pagos') {
-    if (state.role === 'profesor') patch((s) => ({ teacher: { ...s.teacher, notif: { ...s.teacher.notif, [k]: !s.teacher.notif[k] } } }));
+    if (realRole === 'profesor') patch((s) => ({ teacher: { ...s.teacher, notif: { ...s.teacher.notif, [k]: !s.teacher.notif[k] } } }));
     else patch((s) => ({ student: { ...s.student, notif: { ...s.student.notif, [k]: !s.student.notif[k] } } }));
   }
   function toggleNotifTareas() { toggleNotifKey('tareas'); }
@@ -146,10 +134,17 @@ export function useApp() {
   function setCodeModeMultiple() { patch((s) => ({ codeOptions: { ...s.codeOptions, mode: 'multiple' } })); }
   function toggleCodeExpira() { patch((s) => ({ codeOptions: { ...s.codeOptions, expira: !s.codeOptions.expira } })); }
   function setCodeDias(e: ChangeEvent<HTMLInputElement>) { const v = parseInt(e.target.value) || 1; patch((s) => ({ codeOptions: { ...s.codeOptions, dias: v } })); }
-  function generateCode() {
-    const initials = state.teacher.name.split(' ').map((w) => w[0]).join('').toUpperCase().slice(0, 2);
-    const num = Math.floor(1000 + Math.random() * 9000);
-    patch({ generatedCode: 'NODO-' + initials + num });
+  async function generateCode() {
+    patch({ generatingCode: true });
+    try {
+      const fechaExpiracion = state.codeOptions.expira ? addDays(todayIso(), state.codeOptions.dias) : null;
+      const usosMaximos = state.codeOptions.mode === 'unico' ? 1 : null;
+      const result = await generarCodigo({ usosMaximos, fechaExpiracion });
+      patch({ generatedCode: result.codigo, generatingCode: false });
+    } catch (err) {
+      patch({ generatingCode: false });
+      toast(err instanceof Error ? err.message : 'No se pudo generar el código.');
+    }
   }
   function copyCode() {
     try { navigator.clipboard.writeText(state.generatedCode ?? ''); } catch { /* ignore */ }
@@ -433,9 +428,9 @@ export function useApp() {
   function setChatDraft(e: ChangeEvent<HTMLInputElement>) { patch({ chatDraft: e.target.value }); }
   function sendChat() {
     const text = state.chatDraft.trim(); if (!text) return;
-    const from = state.role === 'profesor' ? 'profesor' : 'alumno';
+    const from = realRole === 'profesor' ? 'profesor' : 'alumno';
     const time = new Date().toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' });
-    if (state.role === 'profesor') {
+    if (realRole === 'profesor') {
       patch((s) => ({
         students: s.students.map((st) => st.id !== s.selectedStudentId ? st : { ...st, chat: [...st.chat, { id: Date.now(), from, text, time }] }),
         chatDraft: '',
@@ -452,8 +447,8 @@ export function useApp() {
     toggleSidebar, toggleMenuExpanded, toast, closeModals,
     setAuthRoleProfesor, setAuthRoleAlumno, setAuthModeLogin, setAuthModeRegistro,
     setAuthName, setAuthEmail, setAuthPhone, setAuthPassword, setCardNumber, setCardExp, setCardCvv,
-    submitLogin, submitRegister, selectPlan, submitPayment,
-    logout, toggleDemoRole,
+    submitRegister, selectPlan, submitPayment,
+    logout,
     selectStudent, selectProfesor, setTab,
     openAddAction, openSettings, setSettingsName, setSettingsEmail, setSettingsPhone, saveSettings,
     toggleNotifTareas, toggleNotifMensajes, toggleNotifPagos, changePlan, cancelPlan,
@@ -475,7 +470,7 @@ export function useApp() {
     setChatDraft, sendChat,
   };
 
-  const isTeacher = state.role === 'profesor';
+  const isTeacher = realRole === 'profesor';
   const entity = getSelEntity();
 
   return { state, actions, isTeacher, entity };

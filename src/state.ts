@@ -1,10 +1,9 @@
 import type {
-  AuthMode, AuthStep, Notif, Profesor, Question, Role, Screen, Student, StudentProfile, Tab, TeacherProfile,
+  AuthMode, AuthStep, Notif, Profesor, Question, Student, StudentProfile, Tab, TeacherProfile,
 } from './types';
 import { initialProfesores, initialStudents } from './seed';
 
 export interface AppState {
-  screen: Screen;
   authRole: 'profesor' | 'alumno';
   authMode: AuthMode;
   authStep: AuthStep;
@@ -13,7 +12,7 @@ export interface AppState {
   selectedPlanKey: 'mensual' | 'semestral' | null;
   cardForm: { number: string; exp: string; cvv: string };
   paying: boolean;
-  role: Role;
+  profesorOnboardingDone: boolean;
   toast: string | null;
 
   teacher: TeacherProfile;
@@ -24,6 +23,7 @@ export interface AppState {
   showCodeModal: boolean;
   codeOptions: { mode: 'unico' | 'multiple'; expira: boolean; dias: number };
   generatedCode: string | null;
+  generatingCode: boolean;
   showNewTaskForm: boolean;
   newTaskDraft: { title: string; desc: string; due: string; material: string };
   showNewExamForm: boolean;
@@ -65,10 +65,10 @@ const defaultNotif: Notif = { tareas: true, mensajes: true, pagos: true };
 
 export function initialState(): AppState {
   return {
-    screen: 'auth', authRole: 'profesor', authMode: 'login', authStep: 'form',
+    authRole: 'profesor', authMode: 'login', authStep: 'form',
     authForm: { name: '', email: 'carla.reyes@example.com', phone: '', password: 'demo1234' }, authError: '',
     selectedPlanKey: null, cardForm: { number: '', exp: '', cvv: '' }, paying: false,
-    role: null, toast: null,
+    profesorOnboardingDone: false, toast: null,
 
     teacher: {
       name: 'Carla Reyes', email: 'carla.reyes@example.com', phone: '987 654 321', subject: 'Matemáticas',
@@ -78,6 +78,7 @@ export function initialState(): AppState {
     students: initialStudents(),
     selectedStudentId: 1, activeTab: 'tareas', chatDraft: '',
     showCodeModal: false, codeOptions: { mode: 'unico', expira: false, dias: 7 }, generatedCode: null,
+    generatingCode: false,
     showNewTaskForm: false, newTaskDraft: { title: '', desc: '', due: '', material: '' },
     showNewExamForm: false, newExamDraft: { title: '', desc: '', due: '', material: '' },
     showNewQuizForm: false, newQuizDraft: { title: '', due: '', questions: [] },
