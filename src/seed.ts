@@ -1,8 +1,10 @@
 import type { EntityData, Profesor, Student } from './types';
 import { addDays } from './utils';
 
-export const seedMateo: EntityData & { id: number; name: string; sub: string; payment: 'pagado' } = {
+export const seedMateo: EntityData & { id: number; vinculoId: string; alumnoId: string; name: string; sub: string; payment: 'pagado' } = {
   id: 1,
+  vinculoId: 'seed-mateo',
+  alumnoId: 'seed-mateo-alumno',
   name: 'Mateo Salinas',
   sub: '5to secundaria',
   payment: 'pagado',
@@ -40,30 +42,6 @@ export const seedMateo: EntityData & { id: number; name: string; sub: string; pa
       submission: 'Adjunté: trigonometria_mateo.pdf',
     },
   ],
-  materials: [
-    { id: 301, title: 'Guía de derivadas - Cap 3', tipo: 'PDF', dateAdded: '28 jul 2026' },
-    { id: 302, title: 'Video: Regla de la cadena', tipo: 'Enlace', dateAdded: '01 ago 2026' },
-  ],
-  cuestionarios: [
-    {
-      id: 601, title: 'Cuestionario: Funciones y límites', due: '2026-08-16', assigned: '2026-08-02',
-      totalPoints: 10, status: 'pendiente', answers: null, autoScore: 0, manualScores: null, grade: null, comment: null,
-      questions: [
-        { id: 1, text: '¿Cuál es el límite de 1/x cuando x tiende a infinito?', points: 5, type: 'auto', options: ['0', '1', 'Infinito', 'Indefinido'], correct: 0 },
-        { id: 2, text: 'Explica con tus palabras qué significa que una función sea continua en un punto.', points: 5, type: 'manual' },
-      ],
-    },
-    {
-      id: 602, title: 'Cuestionario: Trigonometría básica', due: '2026-07-20', assigned: '2026-07-06',
-      totalPoints: 10, status: 'calificado', autoScore: 5, manualScores: { 4: 3 }, grade: 8,
-      comment: 'Buen dominio general, repasa identidades pitagóricas.',
-      answers: { 3: 0, 4: 'Una identidad es una igualdad que se cumple para todos los valores del ángulo, como sen²+cos²=1.' },
-      questions: [
-        { id: 3, text: 'sen(90°) equivale a:', points: 5, type: 'auto', options: ['0', '1', '-1', '0.5'], correct: 1 },
-        { id: 4, text: 'Da un ejemplo de identidad trigonométrica y explica por qué se cumple.', points: 5, type: 'manual' },
-      ],
-    },
-  ],
   chat: [
     { id: 401, from: 'profesor', text: 'Hola Mateo, no olvides revisar la guía de derivadas antes del jueves.', time: '08:14 a.m.' },
     { id: 402, from: 'alumno', text: 'Listo profe, ya la estoy revisando.', time: '08:20 a.m.' },
@@ -82,7 +60,7 @@ export function seedStudent(
   materialTitle: string, montoBoleta: string, fechaLimiteBoleta: string, estadoBoleta: Student['payment'],
 ): Student {
   return {
-    id, name, sub, payment,
+    id, vinculoId: 'seed-' + id, alumnoId: 'seed-alumno-' + id, name, sub, payment,
     tasks: [{
       id: id * 100 + 1, title: taskTitle, desc: 'Ver instrucciones adjuntas.', due,
       assigned: addDays(due, -9), material: null, status: 'pendiente', grade: null, comment: null, submission: null,
@@ -92,8 +70,6 @@ export function seedStudent(
       assigned: addDays(examDue, -12), material: null, status: 'calificado', grade,
       comment: 'Sigue así.', submission: 'Adjunté: examen.pdf',
     }],
-    materials: [{ id: id * 100 + 3, title: materialTitle, tipo: 'PDF', dateAdded: '30 jul 2026' }],
-    cuestionarios: [],
     chat: [{ id: id * 100 + 4, from: 'profesor', text: 'Hola, quedamos en la próxima clase el jueves.', time: '10:00 a.m.' }],
     boletas: [{
       id: id * 100 + 5, concepto: 'Mensualidad agosto', monto: montoBoleta, fechaLimite: fechaLimiteBoleta,
@@ -115,11 +91,9 @@ export function initialStudents(): Student[] {
 
 export function initialProfesores(): Profesor[] {
   return [{
-    id: 1, name: 'Carla Reyes', sub: 'Matemáticas',
+    id: 1, vinculoId: 'seed-carla', name: 'Carla Reyes', sub: 'Matemáticas',
     tasks: JSON.parse(JSON.stringify(seedMateo.tasks)),
     exams: JSON.parse(JSON.stringify(seedMateo.exams)),
-    materials: JSON.parse(JSON.stringify(seedMateo.materials)),
-    cuestionarios: JSON.parse(JSON.stringify(seedMateo.cuestionarios)),
     chat: JSON.parse(JSON.stringify(seedMateo.chat)),
     boletas: JSON.parse(JSON.stringify(seedMateo.boletas)),
   }];

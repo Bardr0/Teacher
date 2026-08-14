@@ -15,37 +15,6 @@ export interface WorkItem {
   submission: string | null;
 }
 
-export interface Question {
-  id: number;
-  text: string;
-  points: number;
-  type: 'auto' | 'manual';
-  options?: string[];
-  correct?: number;
-}
-
-export interface Quiz {
-  id: number;
-  title: string;
-  due: string;
-  assigned: string;
-  totalPoints: number;
-  status: ItemStatus;
-  answers: Record<number, number | string> | null;
-  autoScore: number;
-  manualScores: Record<number, number> | null;
-  grade: number | null;
-  comment: string | null;
-  questions: Question[];
-}
-
-export interface Material {
-  id: number;
-  title: string;
-  tipo: string;
-  dateAdded: string;
-}
-
 export interface ChatMessage {
   id: number;
   from: 'profesor' | 'alumno';
@@ -67,14 +36,14 @@ export interface Boleta {
 export interface EntityData {
   tasks: WorkItem[];
   exams: WorkItem[];
-  materials: Material[];
-  cuestionarios: Quiz[];
   chat: ChatMessage[];
   boletas: Boleta[];
 }
 
 export interface Student extends EntityData {
   id: number;
+  vinculoId: string;
+  alumnoId: string;
   name: string;
   sub: string;
   payment: PaymentStatus;
@@ -82,6 +51,7 @@ export interface Student extends EntityData {
 
 export interface Profesor extends EntityData {
   id: number;
+  vinculoId: string;
   name: string;
   sub: string;
 }

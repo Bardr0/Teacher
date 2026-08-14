@@ -1,7 +1,9 @@
+import { useNavigate } from 'react-router-dom';
 import type { AppState } from '../state';
 import type { Actions } from '../useApp';
 import type { PaymentStatus, Tab } from '../types';
 import { useAuth } from '../hooks/useAuth';
+import { useNoLeidosPorVinculo } from '../hooks/useChat';
 
 const TABS: [Tab, string, string][] = [
   ['tareas', 'Tareas', 'TA'],
@@ -19,25 +21,28 @@ const PAYMENT_BADGE: Record<PaymentStatus, { bg: string; color: string; label: s
 };
 
 export default function Sidebar({ state, actions: a, isTeacher }: { state: AppState; actions: Actions; isTeacher: boolean }) {
-  const { signOut } = useAuth();
+  const { usuario, signOut } = useAuth();
+  const navigate = useNavigate();
   const sidebarExpanded = !state.sidebarCollapsed;
   const roleLabel = isTeacher ? 'Profesor' : 'Alumno';
   const currentUserName = isTeacher ? state.teacher.name : state.student.name;
 
   type Row = {
-    id: number; name: string; sub: string; initial: string;
+    id: number; vinculoId: string; name: string; sub: string; initial: string;
     badgeBg: string; badgeColor: string; badgeLabel: string; active: boolean; onSelect: () => void;
   };
   const rows: Row[] = isTeacher
     ? state.students.map((st) => {
         const b = PAYMENT_BADGE[st.payment];
-        return { id: st.id, name: st.name, sub: st.sub, initial: st.name[0], badgeBg: b.bg, badgeColor: b.color, badgeLabel: b.label, active: st.id === state.selectedStudentId, onSelect: a.selectStudent(st.id) };
+        return { id: st.id, vinculoId: st.vinculoId, name: st.name, sub: st.sub, initial: st.name[0], badgeBg: b.bg, badgeColor: b.color, badgeLabel: b.label, active: st.id === state.selectedStudentId, onSelect: a.selectStudent(st.id) };
       })
     : state.profesores.map((p) => ({
-        id: p.id, name: 'Prof. ' + p.name, sub: p.sub, initial: p.name[0],
+        id: p.id, vinculoId: p.vinculoId, name: 'Prof. ' + p.name, sub: p.sub, initial: p.name[0],
         badgeBg: 'oklch(34% 0.08 190)', badgeColor: 'oklch(90% 0.02 190)', badgeLabel: 'Activo',
         active: p.id === state.selectedProfesorId, onSelect: a.selectProfesor(p.id),
       }));
+
+  const noLeidos = useNoLeidosPorVinculo(rows.map((r) => r.vinculoId), usuario?.id ?? null);
 
   const sidebarEmptyText = isTeacher
     ? 'Aún no tienes alumnos. Genera un código y compártelo para vincular al primero.'
@@ -68,6 +73,11 @@ export default function Sidebar({ state, actions: a, isTeacher }: { state: AppSt
                   <>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
                       <span style={{ fontSize: 14, fontWeight: 600, color: 'oklch(97% 0.01 190)', flex: 1 }}>{row.name}</span>
+                      {!!noLeidos[row.vinculoId] && (
+                        <span style={{ fontSize: 10, fontWeight: 700, minWidth: 16, height: 16, padding: '0 4px', borderRadius: 8, background: 'oklch(58% 0.19 25)', color: 'white', display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 'none' }}>
+                          {noLeidos[row.vinculoId] > 9 ? '9+' : noLeidos[row.vinculoId]}
+                        </span>
+                      )}
                       <span style={{ fontSize: 10, fontWeight: 700, padding: '2px 7px', borderRadius: 5, background: row.badgeBg, color: row.badgeColor }}>{row.badgeLabel}</span>
                       {showToggle && (
                         <button
@@ -118,7 +128,10 @@ export default function Sidebar({ state, actions: a, isTeacher }: { state: AppSt
         <button style={{ background: 'none', textAlign: 'left', fontSize: 13, color: 'oklch(88% 0.02 190)', fontWeight: 600, display: 'flex', alignItems: 'center', gap: 8 }} onClick={a.openSettings}>
           <span>⚙</span>{sidebarExpanded && <span>Configuración</span>}
         </button>
-        <button style={{ background: 'none', textAlign: 'left', fontSize: 13, color: 'oklch(88% 0.02 190)', fontWeight: 600, display: 'flex', alignItems: 'center', gap: 8 }} onClick={() => { signOut(); a.logout(); }}>
+        <button
+          style={{ background: 'none', textAlign: 'left', fontSize: 13, color: 'oklch(88% 0.02 190)', fontWeight: 600, display: 'flex', alignItems: 'center', gap: 8 }}
+          onClick={() => { signOut(); a.logout(); navigate('/login', { replace: true }); }}
+        >
           <span>⎋</span>{sidebarExpanded && <span>Cerrar sesión</span>}
         </button>
       </div>

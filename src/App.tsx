@@ -1,5 +1,6 @@
 import { useApp } from './useApp';
 import { useAuth } from './hooks/useAuth';
+import { useVinculosAlumnoQuery, useVinculosProfesorQuery } from './hooks/useVinculos';
 import AuthScreen from './components/AuthScreen';
 import Sidebar from './components/Sidebar';
 import MainPanel from './components/MainPanel';
@@ -9,7 +10,12 @@ import type { Role } from './types';
 export default function App() {
   const { session, usuario, loading } = useAuth();
   const realRole: Role = usuario?.rol === 'profesor' ? 'profesor' : usuario?.rol === 'alumno' ? 'alumno' : null;
-  const { state, actions, isTeacher, entity } = useApp(realRole);
+
+  const vinculosProfesor = useVinculosProfesorQuery(realRole === 'profesor' ? usuario!.id : null);
+  const vinculosAlumno = useVinculosAlumnoQuery(realRole === 'alumno' ? usuario!.id : null);
+  const vinculos = realRole === 'profesor' ? vinculosProfesor.data : realRole === 'alumno' ? vinculosAlumno.data : undefined;
+
+  const { state, actions, isTeacher, entity } = useApp(realRole, vinculos);
   const gridCols = state.sidebarCollapsed ? '76px 1fr' : '280px 1fr';
 
   if (loading) {
