@@ -2,14 +2,14 @@
 -- ya definida en una migración previa.
 
 create table cuestionarios (
-  id uuid primary key default uuid_generate_v4(),
+  id uuid primary key default gen_random_uuid(),
   vinculo_id uuid not null references vinculos(id) on delete cascade,
   titulo text not null,
   creado_en timestamptz not null default now()
 );
 
 create table preguntas (
-  id uuid primary key default uuid_generate_v4(),
+  id uuid primary key default gen_random_uuid(),
   cuestionario_id uuid not null references cuestionarios(id) on delete cascade,
   tipo text not null check (tipo in ('auto','manual')),
   enunciado text not null,
@@ -19,7 +19,7 @@ create table preguntas (
 );
 
 create table respuestas_alumno (
-  id uuid primary key default uuid_generate_v4(),
+  id uuid primary key default gen_random_uuid(),
   cuestionario_id uuid not null references cuestionarios(id) on delete cascade,
   alumno_id uuid not null references alumnos(usuario_id) on delete cascade,
   respuestas jsonb not null,

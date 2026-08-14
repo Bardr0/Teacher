@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type { CSSProperties } from 'react';
+import { useNavigate } from 'react-router-dom';
 import type { AppState } from '../state';
 import type { Actions } from '../useApp';
 import { useAuth } from '../hooks/useAuth';
@@ -19,6 +20,7 @@ const PLANS = [
 
 export default function AuthScreen({ state, actions: a }: { state: AppState; actions: Actions }) {
   const { signIn, signUpAlumno } = useAuth();
+  const navigate = useNavigate();
   const [loginEmail, setLoginEmail] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
   const [loginError, setLoginError] = useState('');
@@ -102,13 +104,13 @@ export default function AuthScreen({ state, actions: a }: { state: AppState; act
           <div style={{ display: 'flex', gap: 24, borderBottom: '1px solid oklch(90% 0.008 60)', marginBottom: 24 }}>
             <button
               style={{ padding: '0 0 12px', background: 'none', fontSize: 15, fontWeight: 600, color: state.authMode === 'login' ? 'oklch(25% 0.01 60)' : 'oklch(55% 0.01 60)', borderBottom: `2px solid ${state.authMode === 'login' ? 'oklch(58% 0.19 258)' : 'transparent'}` }}
-              onClick={a.setAuthModeLogin}
+              onClick={() => { a.setAuthModeLogin(); navigate('/login', { replace: true }); }}
             >
               Iniciar sesión
             </button>
             <button
               style={{ padding: '0 0 12px', background: 'none', fontSize: 15, fontWeight: 600, color: state.authMode === 'registro' ? 'oklch(25% 0.01 60)' : 'oklch(55% 0.01 60)', borderBottom: `2px solid ${state.authMode === 'registro' ? 'oklch(58% 0.19 258)' : 'transparent'}` }}
-              onClick={a.setAuthModeRegistro}
+              onClick={() => { a.setAuthModeRegistro(); navigate('/registro', { replace: true }); }}
             >
               Registrarme
             </button>

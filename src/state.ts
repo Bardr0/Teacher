@@ -1,5 +1,5 @@
 import type {
-  AuthMode, AuthStep, Notif, Profesor, Student, StudentProfile, Tab, TeacherProfile,
+  AuthMode, AuthStep, Notif, Profesor, Student, StudentProfile, TeacherProfile,
 } from './types';
 
 export interface AppState {
@@ -16,8 +16,6 @@ export interface AppState {
 
   teacher: TeacherProfile;
   students: Student[];
-  selectedStudentId: number | null;
-  activeTab: Tab;
   showCodeModal: boolean;
   codeOptions: { mode: 'unico' | 'multiple'; expira: boolean; dias: number };
   generatedCode: string | null;
@@ -27,7 +25,6 @@ export interface AppState {
 
   student: StudentProfile;
   profesores: Profesor[];
-  selectedProfesorId: number | null;
   showAddProfesorModal: boolean;
   addCodeInput: string;
   addCodeError: string;
@@ -64,7 +61,6 @@ export function initialState(): AppState {
       notif: { ...defaultNotif },
     },
     students: [],
-    selectedStudentId: null, activeTab: 'tareas',
     showCodeModal: false, codeOptions: { mode: 'unico', expira: false, dias: 7 }, generatedCode: null,
     generatingCode: false,
     showNewBoletaForm: false, newBoletaDraft: { concepto: '', monto: '', fechaLimite: '', recordatorio: true },
@@ -74,7 +70,6 @@ export function initialState(): AppState {
       notif: { ...defaultNotif },
     },
     profesores: [],
-    selectedProfesorId: null,
     showAddProfesorModal: false, addCodeInput: '', addCodeError: '', addingCode: false,
     showEntregaModal: false, entregaTareaId: null, entregaVinculoId: null, entregaKind: null,
     showCalificarModal: false, calificarTareaId: null, calificarVinculoId: null, calificarKind: null,

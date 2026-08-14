@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { type AppState, initialState } from './state';
 import { addDays, fmtDate, todayIso } from './utils';
-import type { Profesor, Role, Student, Tab } from './types';
+import type { Profesor, Role, Student } from './types';
 import { generarCodigo, usarCodigo } from './lib/codigosService';
 import type { VinculoConNombre } from './lib/vinculosService';
 
 type Updater = Partial<AppState> | ((s: AppState) => Partial<AppState>);
 
-export function useApp(realRole: Role, vinculos: VinculoConNombre[] | undefined) {
+export function useApp(realRole: Role, vinculos: VinculoConNombre[] | undefined, vinculoId: string | undefined) {
   const [state, setState] = useState<AppState>(initialState);
   const toastTimer = useRef<number | undefined>(undefined);
 
@@ -19,6 +19,7 @@ export function useApp(realRole: Role, vinculos: VinculoConNombre[] | undefined)
   // Conserva las tareas/exámenes/etc. locales de un vínculo que ya tenía datos;
   // los vínculos nuevos arrancan con esas listas vacías (todavía no hay backend
   // real para tareas/exámenes/cuestionarios/chat/boletas — ver notas de la Etapa 3).
+  // La selección ya no vive acá — viene de :vinculoId en la URL.
   useEffect(() => {
     if (!vinculos) return;
     if (realRole === 'profesor') {
@@ -28,8 +29,7 @@ export function useApp(realRole: Role, vinculos: VinculoConNombre[] | undefined)
           id: i + 1, vinculoId: v.vinculoId, alumnoId: v.usuarioId, name: v.nombre, sub: '', payment: 'pendiente',
           tasks: [], exams: [], cuestionarios: [], chat: [], boletas: [],
         });
-        const stillSelected = merged.some((m) => m.id === s.selectedStudentId);
-        return { students: merged, selectedStudentId: stillSelected ? s.selectedStudentId : (merged[0]?.id ?? null) };
+        return { students: merged };
       });
     } else if (realRole === 'alumno') {
       patch((s) => {
@@ -38,8 +38,7 @@ export function useApp(realRole: Role, vinculos: VinculoConNombre[] | undefined)
           id: i + 1, vinculoId: v.vinculoId, name: v.nombre, sub: '',
           tasks: [], exams: [], materials: [], cuestionarios: [], chat: [], boletas: [],
         });
-        const stillSelected = merged.some((m) => m.id === s.selectedProfesorId);
-        return { profesores: merged, selectedProfesorId: stillSelected ? s.selectedProfesorId : (merged[0]?.id ?? null) };
+        return { profesores: merged };
       });
     }
   }, [vinculos, realRole]);
@@ -115,7 +114,7 @@ export function useApp(realRole: Role, vinculos: VinculoConNombre[] | undefined)
       patch((s) => ({
         paying: false, profesorOnboardingDone: true,
         teacher: { ...s.teacher, name: s.authForm.name, email: s.authForm.email, phone: s.authForm.phone, plan },
-        students: [], selectedStudentId: null,
+        students: [],
       }));
     }, 900);
   }
@@ -127,14 +126,13 @@ export function useApp(realRole: Role, vinculos: VinculoConNombre[] | undefined)
     });
   }
 
-  // ---- selection / tabs ----
-  function selectStudent(id: number) { return () => patch({ selectedStudentId: id, activeTab: 'tareas', menuExpanded: true }); }
-  function selectProfesor(id: number) { return () => patch({ selectedProfesorId: id, activeTab: 'tareas', menuExpanded: true }); }
-  function setTab(t: Tab) { return () => patch({ activeTab: t }); }
+  // ---- selection ----
+  // La selección viene de :vinculoId en la URL (ver App.tsx), no de estado interno.
+  function expandMenu() { patch({ menuExpanded: true }); }
 
-  function getSelStudent(): Student | undefined { return state.students.find((s) => s.id === state.selectedStudentId); }
-  function getSelProfesor(): Profesor | undefined { return state.profesores.find((p) => p.id === state.selectedProfesorId); }
-  function getSelEntity(): Student | Profesor | undefined { return realRole === 'profesor' ? getSelStudent() : getSelProfesor(); }
+  function getSelStudent(): Student | undefined { return state.students.find((s) => s.vinculoId === vinculoId); }
+  function getSelProfesor(): Profesor | undefined { return state.profesores.find((p) => p.vinculoId === vinculoId); }
+  function getSelEntity(): Student | Profesor | undefined { return vinculoId ? (realRole === 'profesor' ? getSelStudent() : getSelProfesor()) : undefined; }
 
   function openAddAction() { return realRole === 'profesor' ? () => patch({ showCodeModal: true }) : () => patch({ showAddProfesorModal: true }); }
   function openSettings() {
@@ -190,8 +188,6 @@ export function useApp(realRole: Role, vinculos: VinculoConNombre[] | undefined)
     return () => patch({ showCalificarModal: true, calificarKind: kind, calificarTareaId: id, calificarVinculoId: vinculoId });
   }
 
-  function downloadToast() { toast('Descarga simulada — archivo listo.'); }
-
   // ---- boletas ----
   function toggleNewBoleta() { patch((s) => ({ showNewBoletaForm: !s.showNewBoletaForm, newBoletaDraft: { concepto: '', monto: '', fechaLimite: '', recordatorio: true } })); }
   function setNewBoletaConcepto(e: ChangeEvent<HTMLInputElement>) { patch((s) => ({ newBoletaDraft: { ...s.newBoletaDraft, concepto: e.target.value } })); }
@@ -202,7 +198,7 @@ export function useApp(realRole: Role, vinculos: VinculoConNombre[] | undefined)
     const d = state.newBoletaDraft; if (!d.concepto.trim() || !d.monto || !d.fechaLimite) return;
     const monto = d.monto.startsWith('S/') ? d.monto : 'S/ ' + parseFloat(d.monto).toFixed(2);
     patch((s) => ({
-      students: s.students.map((st) => st.id !== s.selectedStudentId ? st : {
+      students: s.students.map((st) => st.vinculoId !== vinculoId ? st : {
         ...st, boletas: [{ id: Date.now(), concepto: d.concepto, monto, fechaLimite: d.fechaLimite, estado: 'pendiente', recordatorio: d.recordatorio, metodo: null, fechaPago: null }, ...st.boletas],
       }),
       showNewBoletaForm: false,
@@ -213,7 +209,7 @@ export function useApp(realRole: Role, vinculos: VinculoConNombre[] | undefined)
   function confirmManual(id: number) {
     return () => {
       patch((s) => ({
-        students: s.students.map((st) => st.id !== s.selectedStudentId ? st : {
+        students: s.students.map((st) => st.vinculoId !== vinculoId ? st : {
           ...st, boletas: st.boletas.map((b) => b.id !== id ? b : { ...b, estado: 'pagado' as const, metodo: b.metodo || 'Transferencia', fechaPago: fmtDate(todayIso()) }),
         }),
       }));
@@ -229,7 +225,7 @@ export function useApp(realRole: Role, vinculos: VinculoConNombre[] | undefined)
     const id = state.payingBoletaId, metodo = state.payMethod === 'yape' ? 'Yape' : 'Plin';
     setTimeout(() => {
       patch((s) => ({
-        profesores: s.profesores.map((p) => p.id !== s.selectedProfesorId ? p : {
+        profesores: s.profesores.map((p) => p.vinculoId !== vinculoId ? p : {
           ...p, boletas: p.boletas.map((b) => b.id !== id ? b : { ...b, estado: 'pagado' as const, metodo, fechaPago: fmtDate(todayIso()) }),
         }),
         showPayModal: false, payingBoletaId: null, payProcessing: false,
@@ -241,7 +237,7 @@ export function useApp(realRole: Role, vinculos: VinculoConNombre[] | undefined)
     return (e: ChangeEvent<HTMLInputElement>) => {
       const f = e.target.files?.[0]; if (!f) return;
       patch((s) => ({
-        profesores: s.profesores.map((p) => p.id !== s.selectedProfesorId ? p : {
+        profesores: s.profesores.map((p) => p.vinculoId !== vinculoId ? p : {
           ...p, boletas: p.boletas.map((b) => b.id !== id ? b : { ...b, estado: 'revision' as const }),
         }),
       }));
@@ -255,13 +251,12 @@ export function useApp(realRole: Role, vinculos: VinculoConNombre[] | undefined)
     setAuthName, setAuthEmail, setAuthPhone, setAuthPassword, setCardNumber, setCardExp, setCardCvv,
     submitRegister, selectPlan, submitPayment,
     logout,
-    selectStudent, selectProfesor, setTab,
+    expandMenu,
     openAddAction, openSettings,
     changePlan,
     setCodeModeUnico, setCodeModeMultiple, toggleCodeExpira, setCodeDias, generateCode, copyCode, shareCodeWhatsapp,
     setAddCodeInput, submitAddCode,
     openEntrega, openCalificar,
-    downloadToast,
     toggleNewBoleta, setNewBoletaConcepto, setNewBoletaMonto, setNewBoletaFechaLimite, toggleBoletaRecordatorio, saveNewBoleta,
     remindBoleta, confirmManual,
     openPay, setPayMethodYape, setPayMethodPlin, confirmPayment, uploadComprobante,

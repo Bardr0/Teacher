@@ -1,8 +1,8 @@
 import { lazy, Suspense } from 'react';
+import { useParams } from 'react-router-dom';
 import { useApp } from './useApp';
 import { useAuth } from './hooks/useAuth';
 import { useVinculosAlumnoQuery, useVinculosProfesorQuery } from './hooks/useVinculos';
-import AuthScreen from './components/AuthScreen';
 import Sidebar from './components/Sidebar';
 import type { Role } from './types';
 
@@ -13,15 +13,19 @@ import type { Role } from './types';
 const MainPanel = lazy(() => import('./components/MainPanel'));
 const Modals = lazy(() => import('./components/Modals'));
 
+// Shell autenticado — solo se monta como children de RutaProtegida, que ya
+// garantiza sesión real y rol correcto antes de llegar acá (ver routes.tsx).
+// La entidad seleccionada viene de :vinculoId en la URL, no de estado interno.
 export default function App() {
-  const { session, usuario, loading } = useAuth();
+  const { vinculoId } = useParams<{ vinculoId?: string }>();
+  const { usuario, loading } = useAuth();
   const realRole: Role = usuario?.rol === 'profesor' ? 'profesor' : usuario?.rol === 'alumno' ? 'alumno' : null;
 
   const vinculosProfesor = useVinculosProfesorQuery(realRole === 'profesor' ? usuario!.id : null);
   const vinculosAlumno = useVinculosAlumnoQuery(realRole === 'alumno' ? usuario!.id : null);
   const vinculos = realRole === 'profesor' ? vinculosProfesor.data : realRole === 'alumno' ? vinculosAlumno.data : undefined;
 
-  const { state, actions, isTeacher, entity } = useApp(realRole, vinculos);
+  const { state, actions, isTeacher, entity } = useApp(realRole, vinculos, vinculoId);
   const gridCols = state.sidebarCollapsed ? '76px 1fr' : '280px 1fr';
 
   if (loading) {
@@ -30,12 +34,6 @@ export default function App() {
         Cargando...
       </div>
     );
-  }
-
-  const isProfesorOnboarding = state.authMode === 'registro' && state.authRole === 'profesor' && !state.profesorOnboardingDone;
-
-  if (!session || isProfesorOnboarding) {
-    return <AuthScreen state={state} actions={actions} />;
   }
 
   return (

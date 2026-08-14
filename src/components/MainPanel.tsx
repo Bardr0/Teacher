@@ -1,11 +1,13 @@
 import { useEffect, useState, type ChangeEvent, type CSSProperties } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Navigate, useParams } from 'react-router-dom';
 import type { AppState } from '../state';
 import type { Actions } from '../useApp';
-import type { Profesor, Student } from '../types';
+import type { Profesor, Student, Tab } from '../types';
 import { buildCalificacionesView, buildRealExamenView, buildRealTareaView } from '../viewModels';
 import { useAuth } from '../hooks/useAuth';
 import { useMaterialQuery, useSubirMaterialMutation } from '../hooks/useMaterial';
+import { obtenerUrlDescarga } from '../lib/materialService';
 import { useCrearTareaMutation, useTareasQuery } from '../hooks/useTareas';
 import { useCrearExamenMutation, useExamenesQuery } from '../hooks/useExamenes';
 import { useCrearCuestionarioMutation, useCuestionariosQuery } from '../hooks/useCuestionarios';
@@ -35,8 +37,10 @@ const secondaryBtn: CSSProperties = { padding: '9px 16px', borderRadius: 8, back
 const primaryBtn: CSSProperties = { padding: '9px 16px', borderRadius: 8, background: 'oklch(58% 0.19 258)', color: 'white', fontWeight: 700, fontSize: 13 };
 const cancelBtn: CSSProperties = { padding: '9px 16px', borderRadius: 8, background: 'none', fontSize: 13, color: 'oklch(48% 0.01 60)' };
 const emptyMsg: CSSProperties = { padding: 32, textAlign: 'center', color: 'oklch(55% 0.01 60)', fontSize: 14 };
+const VALID_TABS: Tab[] = ['tareas', 'material', 'examenes', 'calificaciones', 'chat', 'pagos'];
 
 export default function MainPanel({ state, actions: a, isTeacher, entity }: { state: AppState; actions: Actions; isTeacher: boolean; entity: Student | Profesor | undefined }) {
+  const { vinculoId, tab } = useParams<{ vinculoId?: string; tab?: string }>();
   const hasSelection = !!entity;
   const selName = entity ? (isTeacher ? entity.name : 'Prof. ' + entity.name) : '';
   const selSub = entity ? entity.sub : '';
@@ -45,6 +49,14 @@ export default function MainPanel({ state, actions: a, isTeacher, entity }: { st
   const emptyStateText = isTeacher
     ? 'Genera un código de vinculación y compártelo por WhatsApp con tu alumno.'
     : 'Ingresa el código que te compartió tu profesor para empezar.';
+
+  // :tab con un valor inventado (URL editada a mano) — redirige a la pestaña
+  // por defecto en vez de romper o quedar en blanco.
+  if (vinculoId && tab && !VALID_TABS.includes(tab as Tab)) {
+    const prefix = isTeacher ? '/profesor' : '/alumno';
+    return <Navigate to={`${prefix}/${vinculoId}/tareas`} replace />;
+  }
+  const activeTab: Tab = (tab as Tab) ?? 'tareas';
 
   return (
     <div style={{ overflowY: 'auto' }}>
@@ -66,22 +78,22 @@ export default function MainPanel({ state, actions: a, isTeacher, entity }: { st
 
       {hasSelection && entity ? (
         <div style={{ padding: '24px 40px 60px' }}>
-          {state.activeTab === 'tareas' && (
+          {activeTab === 'tareas' && (
             <TareasTab state={state} a={a} isTeacher={isTeacher} entity={entity} />
           )}
-          {state.activeTab === 'examenes' && (
+          {activeTab === 'examenes' && (
             <ExamenesTab state={state} a={a} isTeacher={isTeacher} entity={entity} />
           )}
-          {state.activeTab === 'material' && (
+          {activeTab === 'material' && (
             <MaterialTab state={state} a={a} isTeacher={isTeacher} entity={entity} />
           )}
-          {state.activeTab === 'calificaciones' && (
+          {activeTab === 'calificaciones' && (
             <CalificacionesTab entity={entity} isTeacher={isTeacher} />
           )}
-          {state.activeTab === 'chat' && (
+          {activeTab === 'chat' && (
             <ChatTab entity={entity} />
           )}
-          {state.activeTab === 'pagos' && (
+          {activeTab === 'pagos' && (
             <PagosTab state={state} a={a} isTeacher={isTeacher} entity={entity} />
           )}
         </div>
@@ -410,6 +422,19 @@ function MaterialTab({ a, isTeacher, entity }: { state: AppState; a: Actions; is
 
   const materiales = materialQuery.data ?? [];
 
+  async function handleDescargar(archivoPath: string | null, link: string | null) {
+    if (link) { window.open(link, '_blank', 'noopener'); return; }
+    if (!archivoPath) return;
+    const nuevaVentana = window.open('', '_blank', 'noopener');
+    try {
+      const url = await obtenerUrlDescarga(archivoPath);
+      if (nuevaVentana) nuevaVentana.location.href = url;
+    } catch {
+      nuevaVentana?.close();
+      a.toast('No se pudo abrir el material. Intenta de nuevo.');
+    }
+  }
+
   return (
     <>
       {isTeacher && (
@@ -445,7 +470,7 @@ function MaterialTab({ a, isTeacher, entity }: { state: AppState; a: Actions; is
             <div style={{ fontSize: 12, color: 'oklch(50% 0.01 60)', marginTop: 2 }}>añadido {fmtDate(m.creado_en?.slice(0, 10))}</div>
           </div>
           {!isTeacher && (
-            <button style={{ padding: '7px 14px', borderRadius: 7, background: 'oklch(93% 0.006 60)', fontSize: 12, fontWeight: 600 }} onClick={a.downloadToast}>Descargar</button>
+            <button style={{ padding: '7px 14px', borderRadius: 7, background: 'oklch(93% 0.006 60)', fontSize: 12, fontWeight: 600 }} onClick={() => handleDescargar(m.archivo_path ?? null, m.link ?? null)}>Descargar</button>
           )}
         </div>
       ))}

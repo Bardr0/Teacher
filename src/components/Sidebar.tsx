@@ -1,4 +1,4 @@
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useParams } from 'react-router-dom';
 import type { AppState } from '../state';
 import type { Actions } from '../useApp';
 import type { PaymentStatus, Tab } from '../types';
@@ -23,9 +23,16 @@ const PAYMENT_BADGE: Record<PaymentStatus, { bg: string; color: string; label: s
 export default function Sidebar({ state, actions: a, isTeacher }: { state: AppState; actions: Actions; isTeacher: boolean }) {
   const { usuario, signOut } = useAuth();
   const navigate = useNavigate();
+  const { vinculoId: activeVinculoId, tab: activeTabParam } = useParams<{ vinculoId?: string; tab?: string }>();
+  const prefix = isTeacher ? '/profesor' : '/alumno';
   const sidebarExpanded = !state.sidebarCollapsed;
   const roleLabel = isTeacher ? 'Profesor' : 'Alumno';
   const currentUserName = isTeacher ? state.teacher.name : state.student.name;
+
+  function goToVinculo(vinculoId: string) {
+    navigate(`${prefix}/${vinculoId}/tareas`);
+    a.expandMenu();
+  }
 
   type Row = {
     id: number; vinculoId: string; name: string; sub: string; initial: string;
@@ -34,12 +41,12 @@ export default function Sidebar({ state, actions: a, isTeacher }: { state: AppSt
   const rows: Row[] = isTeacher
     ? state.students.map((st) => {
         const b = PAYMENT_BADGE[st.payment];
-        return { id: st.id, vinculoId: st.vinculoId, name: st.name, sub: st.sub, initial: st.name[0], badgeBg: b.bg, badgeColor: b.color, badgeLabel: b.label, active: st.id === state.selectedStudentId, onSelect: a.selectStudent(st.id) };
+        return { id: st.id, vinculoId: st.vinculoId, name: st.name, sub: st.sub, initial: st.name[0], badgeBg: b.bg, badgeColor: b.color, badgeLabel: b.label, active: st.vinculoId === activeVinculoId, onSelect: () => goToVinculo(st.vinculoId) };
       })
     : state.profesores.map((p) => ({
         id: p.id, vinculoId: p.vinculoId, name: 'Prof. ' + p.name, sub: p.sub, initial: p.name[0],
         badgeBg: 'oklch(34% 0.08 190)', badgeColor: 'oklch(90% 0.02 190)', badgeLabel: 'Activo',
-        active: p.id === state.selectedProfesorId, onSelect: a.selectProfesor(p.id),
+        active: p.vinculoId === activeVinculoId, onSelect: () => goToVinculo(p.vinculoId),
       }));
 
   const noLeidos = useNoLeidosPorVinculo(rows.map((r) => r.vinculoId), usuario?.id ?? null);
@@ -100,12 +107,12 @@ export default function Sidebar({ state, actions: a, isTeacher }: { state: AppSt
               {showTabs && (
                 <div style={{ padding: '2px 8px 8px', display: 'flex', flexDirection: 'column', gap: 2 }}>
                   {TABS.map(([key, label, abbr]) => {
-                    const active = state.activeTab === key;
+                    const active = activeTabParam === key;
                     return (
                       <button
                         key={key}
                         style={{ textAlign: 'left', padding: '9px 10px', borderRadius: 7, background: active ? 'oklch(48% 0.17 258)' : 'transparent', display: 'flex', alignItems: 'center', gap: 9 }}
-                        onClick={a.setTab(key)}
+                        onClick={() => navigate(`${prefix}/${row.vinculoId}/${key}`)}
                       >
                         <span style={{ width: 20, height: 20, borderRadius: 5, background: active ? 'oklch(58% 0.19 258)' : 'oklch(38% 0.05 190)', flex: 'none', fontSize: 10, display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 700, color: 'white' }}>
                           {abbr}
