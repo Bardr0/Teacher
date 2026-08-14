@@ -1,11 +1,17 @@
+import { lazy, Suspense } from 'react';
 import { useApp } from './useApp';
 import { useAuth } from './hooks/useAuth';
 import { useVinculosAlumnoQuery, useVinculosProfesorQuery } from './hooks/useVinculos';
 import AuthScreen from './components/AuthScreen';
 import Sidebar from './components/Sidebar';
-import MainPanel from './components/MainPanel';
-import Modals from './components/Modals';
 import type { Role } from './types';
+
+// MainPanel y Modals concentran casi todos los hooks/forms de dominio
+// (tareas, exámenes, material, cuestionarios, calificaciones, chat,
+// cuenta) — separarlos del chunk inicial evita que /login descargue todo
+// eso antes de que haya sesión.
+const MainPanel = lazy(() => import('./components/MainPanel'));
+const Modals = lazy(() => import('./components/Modals'));
 
 export default function App() {
   const { session, usuario, loading } = useAuth();
@@ -36,10 +42,14 @@ export default function App() {
     <div style={{ width: '100%', minHeight: '100vh', background: 'oklch(97% 0.008 220)', color: 'oklch(22% 0.01 60)' }}>
       <div style={{ display: 'grid', gridTemplateColumns: gridCols, minHeight: '100vh' }}>
         <Sidebar state={state} actions={actions} isTeacher={isTeacher} />
-        <MainPanel state={state} actions={actions} isTeacher={isTeacher} entity={entity} />
+        <Suspense fallback={<div style={{ padding: 40, fontSize: 14, color: 'oklch(48% 0.01 60)' }}>Cargando...</div>}>
+          <MainPanel state={state} actions={actions} isTeacher={isTeacher} entity={entity} />
+        </Suspense>
       </div>
 
-      <Modals state={state} actions={actions} isTeacher={isTeacher} entity={entity} />
+      <Suspense fallback={null}>
+        <Modals state={state} actions={actions} isTeacher={isTeacher} entity={entity} />
+      </Suspense>
     </div>
   );
 }

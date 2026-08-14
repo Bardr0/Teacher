@@ -15,6 +15,14 @@ import { obtenerUrlAdjunto } from '../lib/chatService';
 import { fmtDate } from '../utils';
 
 const MAX_ADJUNTO_BYTES = 15 * 1024 * 1024;
+const REGEX_PREFIJO_TIMESTAMP = /^\d+-/;
+const REGEX_EXTENSION_IMAGEN = /\.(png|jpe?g|gif|webp|svg)$/i;
+const BOLETA_BADGE: Record<string, { bg: string; color: string; label: string }> = {
+  pagado: { bg: 'oklch(94% 0.03 165)', color: 'oklch(40% 0.1 165)', label: 'Pagado' },
+  pendiente: { bg: 'oklch(94% 0.04 80)', color: 'oklch(45% 0.1 80)', label: 'Pendiente' },
+  vencido: { bg: 'oklch(94% 0.03 25)', color: 'oklch(45% 0.15 25)', label: 'Vencido' },
+  revision: { bg: 'oklch(94% 0.02 250)', color: 'oklch(45% 0.1 250)', label: 'En revisión' },
+};
 import ItemCard from './ItemCard';
 import CuestionarioCard from './CuestionarioCard';
 
@@ -580,8 +588,8 @@ function ChatAdjunto({ archivoPath }: { archivoPath: string }) {
     staleTime: 50 * 1000,
   });
 
-  const nombreArchivo = archivoPath.split('/').pop()?.replace(/^\d+-/, '') ?? archivoPath;
-  const esImagen = /\.(png|jpe?g|gif|webp|svg)$/i.test(archivoPath);
+  const nombreArchivo = archivoPath.split('/').pop()?.replace(REGEX_PREFIJO_TIMESTAMP, '') ?? archivoPath;
+  const esImagen = REGEX_EXTENSION_IMAGEN.test(archivoPath);
 
   if (isLoading || !url) {
     return <div style={{ fontSize: 12, opacity: 0.7, marginTop: 6 }}>Cargando adjunto...</div>;
@@ -604,12 +612,6 @@ function ChatAdjunto({ archivoPath }: { archivoPath: string }) {
 
 function PagosTab({ state, a, isTeacher, entity }: { state: AppState; a: Actions; isTeacher: boolean; entity: Student | Profesor }) {
   const d = state.newBoletaDraft;
-  const badgeMap: Record<string, { bg: string; color: string; label: string }> = {
-    pagado: { bg: 'oklch(94% 0.03 165)', color: 'oklch(40% 0.1 165)', label: 'Pagado' },
-    pendiente: { bg: 'oklch(94% 0.04 80)', color: 'oklch(45% 0.1 80)', label: 'Pendiente' },
-    vencido: { bg: 'oklch(94% 0.03 25)', color: 'oklch(45% 0.15 25)', label: 'Vencido' },
-    revision: { bg: 'oklch(94% 0.02 250)', color: 'oklch(45% 0.1 250)', label: 'En revisión' },
-  };
 
   return (
     <>
@@ -637,7 +639,7 @@ function PagosTab({ state, a, isTeacher, entity }: { state: AppState; a: Actions
         </>
       )}
       {entity.boletas.map((b) => {
-        const bm = badgeMap[b.estado];
+        const bm = BOLETA_BADGE[b.estado];
         let a1: string | null = null, o1: (() => void) | null = null, a2: string | null = null, o2: ((e: ChangeEvent<HTMLInputElement>) => void) | null = null, paidInfo: string | null = null;
         if (isTeacher) {
           if (b.estado === 'pendiente' || b.estado === 'vencido') { a1 = 'Enviar recordatorio'; o1 = a.remindBoleta(b.id); }
