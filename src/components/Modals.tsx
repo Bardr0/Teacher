@@ -165,7 +165,6 @@ export default function Modals({ state, actions: a, isTeacher, entity }: { state
                 </div>
                 <div style={{ display: 'flex', gap: 10, marginTop: 18 }}>
                   <button style={{ flex: 1, padding: 10, borderRadius: 8, background: 'oklch(93% 0.006 60)', fontSize: 13, fontWeight: 600 }} onClick={a.copyCode}>Copiar código</button>
-                  <button style={{ flex: 1, padding: 10, borderRadius: 8, background: 'oklch(58% 0.12 165)', color: 'white', fontSize: 13, fontWeight: 600 }} onClick={a.shareCodeWhatsapp}>Enviar por WhatsApp</button>
                 </div>
                 <button style={{ marginTop: 14, background: 'none', fontSize: 13, color: 'oklch(50% 0.01 60)' }} onClick={a.closeModals}>Cerrar</button>
               </div>

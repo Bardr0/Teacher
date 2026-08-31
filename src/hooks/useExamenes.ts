@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { calificarExamen, crearExamen, entregarExamen, listarExamenes } from '../lib/examenesService';
+import { calificarExamen, crearExamen, entregarExamen, listarExamenes, type CrearExamenOpciones } from '../lib/examenesService';
 
 export function useExamenesQuery(vinculoId: string) {
   return useQuery({
@@ -12,9 +12,7 @@ export function useExamenesQuery(vinculoId: string) {
 export function useCrearExamenMutation(vinculoId: string) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ titulo, archivoExamen, fecha }: {
-      titulo: string; archivoExamen: File | null; fecha: string | null;
-    }) => crearExamen(vinculoId, titulo, archivoExamen, fecha),
+    mutationFn: (opciones: Omit<CrearExamenOpciones, 'vinculoId'>) => crearExamen({ vinculoId, ...opciones }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['examenes', vinculoId] });
     },

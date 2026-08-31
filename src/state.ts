@@ -52,7 +52,9 @@ export function initialState(): AppState {
   return {
     authRole: 'profesor', authMode: 'login', authStep: 'form',
     authForm: { name: '', email: 'carla.reyes@example.com', phone: '', password: 'demo1234' }, authError: '',
-    selectedPlanKey: null, cardForm: { number: '', exp: '', cvv: '' }, paying: false,
+    // Versión de prueba: el pago ya es 100% simulado (sin Culqi todavía),
+    // así que la tarjeta viene precargada para no tener que tipear nada.
+    selectedPlanKey: null, cardForm: { number: '4242 4242 4242 4242', exp: '12/28', cvv: '123' }, paying: false,
     profesorOnboardingDone: false, toast: null,
 
     teacher: {

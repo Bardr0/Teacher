@@ -18,7 +18,7 @@ const PLANS = [
   { key: 'semestral' as const, name: 'Plan Semestral', price: 'S/ 259.00', sub: 'Equivale a S/ 43.17/mes.', badge: 'Ahorra 12%' },
 ];
 
-export default function AuthScreen({ state, actions: a }: { state: AppState; actions: Actions }) {
+export default function AuthScreen({ state, actions: a, roleMismatchError }: { state: AppState; actions: Actions; roleMismatchError?: string | null }) {
   const { signIn, signUpAlumno } = useAuth();
   const navigate = useNavigate();
   const [loginEmail, setLoginEmail] = useState('');
@@ -35,6 +35,11 @@ export default function AuthScreen({ state, actions: a }: { state: AppState; act
     const { error } = await signIn(loginEmail, loginPassword);
     if (error) setLoginError(error.message);
     setLoginSubmitting(false);
+    // La validación de que la pestaña elegida ("Soy profesor"/"Soy alumno")
+    // coincide con el rol real de la cuenta vive en AuthGate (routes.tsx),
+    // no acá: AuthGate es quien decide si navegar fuera de /login apenas
+    // carga la sesión, así que el chequeo tiene que vivir ahí para no
+    // competir en una carrera con esa navegación (ver roleMismatchError).
   }
 
   async function handleAlumnoRegisterSubmit() {
@@ -126,7 +131,7 @@ export default function AuthScreen({ state, actions: a }: { state: AppState; act
                 <label style={fieldLabel}>Contraseña</label>
                 <input type="password" required value={loginPassword} onChange={(e) => setLoginPassword(e.target.value)} placeholder="••••••••" style={fieldInput} />
               </div>
-              {loginError && <div style={{ fontSize: 13, color: 'oklch(55% 0.18 25)' }}>{loginError}</div>}
+              {(loginError || roleMismatchError) && <div style={{ fontSize: 13, color: 'oklch(55% 0.18 25)' }}>{loginError || roleMismatchError}</div>}
               <button style={primaryBtn} onClick={handleLoginSubmit} disabled={loginSubmitting}>
                 {loginSubmitting ? 'Entrando...' : 'Entrar'}
               </button>

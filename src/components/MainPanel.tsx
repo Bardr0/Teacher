@@ -1,24 +1,33 @@
 import { useEffect, useState, type ChangeEvent, type CSSProperties } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Navigate, useParams } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
+import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
 import type { AppState } from '../state';
 import type { Actions } from '../useApp';
 import type { Profesor, Student, Tab } from '../types';
-import { buildCalificacionesView, buildRealExamenView, buildRealTareaView } from '../viewModels';
+import { buildCalificacionesView, buildRealExamenView, buildRealTareaView, tareaEstaVencida } from '../viewModels';
 import { useAuth } from '../hooks/useAuth';
 import { useMaterialQuery, useSubirMaterialMutation } from '../hooks/useMaterial';
 import { obtenerUrlDescarga } from '../lib/materialService';
-import { useCrearTareaMutation, useTareasQuery } from '../hooks/useTareas';
+import { useCrearTareaMutation, useEditarTareaMutation, useTareasQuery } from '../hooks/useTareas';
+import { obtenerUrlArchivoTarea } from '../lib/tareasService';
 import { useCrearExamenMutation, useExamenesQuery } from '../hooks/useExamenes';
 import { useCrearCuestionarioMutation, useCuestionariosQuery } from '../hooks/useCuestionarios';
 import { useCalificacionesQuery } from '../hooks/useCalificaciones';
 import { useChatRealtime, useEnviarMensajeMutation, useMarcarLeidosMutation, useMensajesQuery } from '../hooks/useChat';
 import { obtenerUrlAdjunto } from '../lib/chatService';
-import { fmtDate } from '../utils';
+import { useMarcarCategoriaLeidaMutation } from '../hooks/useNotificaciones';
+import type { CategoriaNotificacion, ConteoPorVinculo } from '../lib/notificacionesService';
+import type { PreguntaDraft } from '../lib/cuestionariosService';
+import { fmtDate, fmtFechaSeparador, isoToLimaDatetimeLocal, limaDatetimeLocalToIso } from '../utils';
+import CuestionarioBuilder from './CuestionarioBuilder';
+import ArchivoLink from './ArchivoLink';
+import ItemRow from './ItemRow';
+import CuestionarioRow from './CuestionarioRow';
+import DetalleTarea from './DetalleTarea';
+import DetalleExamen from './DetalleExamen';
+import DetalleCuestionario from './DetalleCuestionario';
 
 const MAX_ADJUNTO_BYTES = 15 * 1024 * 1024;
-const REGEX_PREFIJO_TIMESTAMP = /^\d+-/;
-const REGEX_EXTENSION_IMAGEN = /\.(png|jpe?g|gif|webp|svg)$/i;
 const BOLETA_BADGE: Record<string, { bg: string; color: string; label: string }> = {
   pagado: { bg: 'oklch(94% 0.03 165)', color: 'oklch(40% 0.1 165)', label: 'Pagado' },
   pendiente: { bg: 'oklch(94% 0.04 80)', color: 'oklch(45% 0.1 80)', label: 'Pendiente' },
@@ -39,22 +48,48 @@ const cancelBtn: CSSProperties = { padding: '9px 16px', borderRadius: 8, backgro
 const emptyMsg: CSSProperties = { padding: 32, textAlign: 'center', color: 'oklch(55% 0.01 60)', fontSize: 14 };
 const VALID_TABS: Tab[] = ['tareas', 'material', 'examenes', 'calificaciones', 'chat', 'pagos'];
 
-export default function MainPanel({ state, actions: a, isTeacher, entity }: { state: AppState; actions: Actions; isTeacher: boolean; entity: Student | Profesor | undefined }) {
-  const { vinculoId, tab } = useParams<{ vinculoId?: string; tab?: string }>();
+const CATEGORIAS_NOTIFICABLES: Tab[] = ['tareas', 'material', 'examenes', 'calificaciones'];
+
+export default function MainPanel({ state, actions: a, isTeacher, entity, notificaciones }: { state: AppState; actions: Actions; isTeacher: boolean; entity: Student | Profesor | undefined; notificaciones: ConteoPorVinculo }) {
+  const { vinculoId, tab, itemId } = useParams<{ vinculoId?: string; tab?: string; itemId?: string }>();
+  const { usuario } = useAuth();
+  const marcarCategoriaLeidaMutation = useMarcarCategoriaLeidaMutation(usuario?.id ?? null);
+  const conteoCategoriaActiva = vinculoId && tab ? notificaciones[vinculoId]?.[tab as CategoriaNotificacion] : undefined;
   const hasSelection = !!entity;
   const selName = entity ? (isTeacher ? entity.name : 'Prof. ' + entity.name) : '';
   const selSub = entity ? entity.sub : '';
   const addActionLabel = isTeacher ? '+ Generar código' : '+ Agregar profesor';
   const emptyStateTitle = isTeacher ? 'Selecciona o agrega un alumno' : 'Aún no tienes profesores vinculados';
   const emptyStateText = isTeacher
-    ? 'Genera un código de vinculación y compártelo por WhatsApp con tu alumno.'
+    ? 'Genera un código de vinculación y compártelo con tu alumno.'
     : 'Ingresa el código que te compartió tu profesor para empezar.';
+
+  // Marca como leída la categoría que se está viendo — acá (no en el click
+  // del Sidebar) porque también cubre entrar por URL directa, recargar la
+  // página, o navegar con atrás/adelante del navegador. Depende también del
+  // conteo activo (no solo de vinculoId/tab) para volver a marcar leído si
+  // llega una notificación nueva mientras el usuario ya está parado en esa
+  // pestaña — sin esto, el badge se quedaba pegado en "1" porque el efecto
+  // solo se disparaba al navegar, no al recibir algo nuevo estando quieto.
+  useEffect(() => {
+    if (!vinculoId || !tab || !usuario?.id) return;
+    if (!CATEGORIAS_NOTIFICABLES.includes(tab as Tab)) return;
+    if (!conteoCategoriaActiva) return;
+    marcarCategoriaLeidaMutation.mutate({ vinculoId, categoria: tab as CategoriaNotificacion });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [vinculoId, tab, usuario?.id, conteoCategoriaActiva]);
 
   // :tab con un valor inventado (URL editada a mano) — redirige a la pestaña
   // por defecto en vez de romper o quedar en blanco.
   if (vinculoId && tab && !VALID_TABS.includes(tab as Tab)) {
     const prefix = isTeacher ? '/profesor' : '/alumno';
     return <Navigate to={`${prefix}/${vinculoId}/tareas`} replace />;
+  }
+  // :itemId (vista de detalle) solo existe bajo tareas/examenes — si alguien
+  // edita la URL a mano con otra pestaña, se ignora el segmento sobrante.
+  if (vinculoId && tab && itemId && tab !== 'tareas' && tab !== 'examenes') {
+    const prefix = isTeacher ? '/profesor' : '/alumno';
+    return <Navigate to={`${prefix}/${vinculoId}/${tab}`} replace />;
   }
   const activeTab: Tab = (tab as Tab) ?? 'tareas';
 
@@ -79,10 +114,10 @@ export default function MainPanel({ state, actions: a, isTeacher, entity }: { st
       {hasSelection && entity ? (
         <div style={{ padding: '24px 40px 60px' }}>
           {activeTab === 'tareas' && (
-            <TareasTab state={state} a={a} isTeacher={isTeacher} entity={entity} />
+            <TareasTab state={state} a={a} isTeacher={isTeacher} entity={entity} itemId={itemId} />
           )}
           {activeTab === 'examenes' && (
-            <ExamenesTab state={state} a={a} isTeacher={isTeacher} entity={entity} />
+            <ExamenesTab state={state} a={a} isTeacher={isTeacher} entity={entity} itemId={itemId} />
           )}
           {activeTab === 'material' && (
             <MaterialTab state={state} a={a} isTeacher={isTeacher} entity={entity} />
@@ -108,100 +143,127 @@ export default function MainPanel({ state, actions: a, isTeacher, entity }: { st
 }
 
 
-function TareasTab({ state, a, isTeacher, entity }: {
-  state: AppState; a: Actions; isTeacher: boolean; entity: Student | Profesor;
+function TareasTab({ state, a, isTeacher, entity, itemId }: {
+  state: AppState; a: Actions; isTeacher: boolean; entity: Student | Profesor; itemId?: string;
 }) {
+  const navigate = useNavigate();
+  const prefix = isTeacher ? '/profesor' : '/alumno';
+  const alumnoIdDelEstudiante = isTeacher && 'alumnoId' in entity ? entity.alumnoId : undefined;
+
   const tareasQuery = useTareasQuery(entity.vinculoId);
-  const tareas = tareasQuery.data ?? [];
-  const currentTasks = tareas.map((t: any) => buildRealTareaView(
-    t, isTeacher,
-    !isTeacher && t.estado === 'pendiente' ? a.openEntrega('task', t.id, entity.vinculoId) : null,
-    isTeacher && t.estado === 'entregada' ? a.openCalificar('task', t.id, entity.vinculoId) : null,
-  ));
+  const tareas: any[] = tareasQuery.data ?? [];
   const cuestionariosQuery = useCuestionariosQuery(entity.vinculoId);
   const cuestionarios = cuestionariosQuery.data ?? [];
 
   const crearCuestionarioMutation = useCrearCuestionarioMutation(entity.vinculoId);
   const [showQuizForm, setShowQuizForm] = useState(false);
   const [quizTitulo, setQuizTitulo] = useState('');
-  const [quizPreguntas, setQuizPreguntas] = useState<Array<{
-    tipo: 'auto' | 'manual'; enunciado: string; opciones?: string[]; respuestaCorrecta?: string;
-  }>>([]);
-  const [qEnunciado, setQEnunciado] = useState('');
-  const [qTipo, setQTipo] = useState<'auto' | 'manual'>('auto');
-  const [qOpciones, setQOpciones] = useState(['', '']);
-  const [qCorrectIndex, setQCorrectIndex] = useState(0);
-
-  function resetPreguntaDraft() {
-    setQEnunciado('');
-    setQTipo('auto');
-    setQOpciones(['', '']);
-    setQCorrectIndex(0);
-  }
+  const [quizFechaHora, setQuizFechaHora] = useState('');
+  const [quizPreguntas, setQuizPreguntas] = useState<PreguntaDraft[]>([]);
 
   function cerrarFormularioCuestionario() {
     setShowQuizForm(false);
     setQuizTitulo('');
+    setQuizFechaHora('');
     setQuizPreguntas([]);
-    resetPreguntaDraft();
-  }
-
-  function setQOpcion(i: number, value: string) {
-    setQOpciones((prev) => { const next = [...prev]; next[i] = value; return next; });
-  }
-  function addQOpcion() {
-    setQOpciones((prev) => (prev.length >= 4 ? prev : [...prev, '']));
-  }
-  function removeQOpcion(i: number) {
-    if (qOpciones.length <= 2) return;
-    const next = qOpciones.filter((_, idx) => idx !== i);
-    setQOpciones(next);
-    setQCorrectIndex((c) => (c >= next.length ? 0 : c));
-  }
-
-  function handleAgregarPregunta() {
-    if (!qEnunciado.trim()) return;
-    if (qTipo === 'auto' && qOpciones.filter((o) => o.trim()).length < 2) return;
-    setQuizPreguntas((prev) => [...prev, {
-      tipo: qTipo,
-      enunciado: qEnunciado,
-      opciones: qTipo === 'auto' ? qOpciones : undefined,
-      respuestaCorrecta: qTipo === 'auto' ? qOpciones[qCorrectIndex] : undefined,
-    }]);
-    resetPreguntaDraft();
-  }
-
-  function handleQuitarPregunta(index: number) {
-    setQuizPreguntas((prev) => prev.filter((_, i) => i !== index));
   }
 
   function handleCrearCuestionario() {
     crearCuestionarioMutation.mutate(
-      { titulo: quizTitulo, preguntas: quizPreguntas },
+      { titulo: quizTitulo, preguntas: quizPreguntas, fechaLimite: limaDatetimeLocalToIso(quizFechaHora) },
       { onSuccess: cerrarFormularioCuestionario },
     );
   }
 
   const crearTareaMutation = useCrearTareaMutation(entity.vinculoId);
+  const editarTareaMutation = useEditarTareaMutation(entity.vinculoId);
   const [showTaskForm, setShowTaskForm] = useState(false);
+  const [editingTareaId, setEditingTareaId] = useState<string | null>(null);
+  const [editingArchivoActual, setEditingArchivoActual] = useState<string | null>(null);
   const [taskTitulo, setTaskTitulo] = useState('');
   const [taskDescripcion, setTaskDescripcion] = useState('');
-  const [taskFecha, setTaskFecha] = useState('');
+  const [taskFechaHora, setTaskFechaHora] = useState('');
   const [taskArchivo, setTaskArchivo] = useState<File | null>(null);
+  const [taskPermiteTardia, setTaskPermiteTardia] = useState(true);
 
   function cerrarFormularioTarea() {
     setShowTaskForm(false);
+    setEditingTareaId(null);
+    setEditingArchivoActual(null);
     setTaskTitulo('');
     setTaskDescripcion('');
-    setTaskFecha('');
+    setTaskFechaHora('');
     setTaskArchivo(null);
+    setTaskPermiteTardia(true);
   }
 
-  function handleCrearTarea() {
+  function abrirEdicionTarea(t: any) {
+    setEditingTareaId(t.id);
+    setEditingArchivoActual(t.archivo_path ?? null);
+    setTaskTitulo(t.titulo ?? '');
+    setTaskDescripcion(t.descripcion ?? '');
+    setTaskFechaHora(isoToLimaDatetimeLocal(t.fecha_entrega));
+    setTaskArchivo(null);
+    setTaskPermiteTardia(t.permite_entrega_tardia !== false);
+    setShowTaskForm(true);
+  }
+
+  const guardarTareaMutation = editingTareaId ? editarTareaMutation : crearTareaMutation;
+
+  function handleGuardarTarea() {
+    const fechaEntrega = limaDatetimeLocalToIso(taskFechaHora);
+    if (editingTareaId) {
+      editarTareaMutation.mutate(
+        {
+          id: editingTareaId,
+          cambios: {
+            titulo: taskTitulo, descripcion: taskDescripcion, fechaEntrega,
+            permiteEntregaTardia: taskPermiteTardia, archivoApoyo: taskArchivo,
+          },
+        },
+        { onSuccess: cerrarFormularioTarea },
+      );
+      return;
+    }
     crearTareaMutation.mutate(
-      { titulo: taskTitulo, descripcion: taskDescripcion, archivoApoyo: taskArchivo, fechaEntrega: taskFecha || null },
+      {
+        titulo: taskTitulo, descripcion: taskDescripcion, archivoApoyo: taskArchivo,
+        fechaEntrega, permiteEntregaTardia: taskPermiteTardia,
+      },
       { onSuccess: cerrarFormularioTarea },
     );
+  }
+
+  if (itemId) {
+    const tarea = tareas.find((t) => t.id === itemId);
+    const cuestionario = cuestionarios.find((c: any) => c.id === itemId);
+    const volver = (
+      <Link to={`${prefix}/${entity.vinculoId}/tareas`} style={{ fontSize: 13, fontWeight: 600, color: 'oklch(48% 0.01 60)' }}>
+        ← Volver a tareas
+      </Link>
+    );
+
+    if (tarea) {
+      return (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+          {volver}
+          <DetalleTarea
+            tarea={tarea} isTeacher={isTeacher} vinculoId={entity.vinculoId} a={a}
+            onEditar={() => { abrirEdicionTarea(tarea); navigate(`${prefix}/${entity.vinculoId}/tareas`); }}
+          />
+        </div>
+      );
+    }
+    if (cuestionario) {
+      return (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+          {volver}
+          <DetalleCuestionario cuestionario={cuestionario} isTeacher={isTeacher} alumnoIdDelEstudiante={alumnoIdDelEstudiante} />
+        </div>
+      );
+    }
+    if (tareasQuery.isLoading || cuestionariosQuery.isLoading) return <div style={emptyMsg}>Cargando...</div>;
+    return <div style={emptyMsg}>No se encontró el elemento. {volver}</div>;
   }
 
   return (
@@ -218,22 +280,30 @@ function TareasTab({ state, a, isTeacher, entity }: {
               <input type="text" value={taskTitulo} onChange={(e) => setTaskTitulo(e.target.value)} placeholder="Título de la tarea" style={textInput} />
               <textarea value={taskDescripcion} onChange={(e) => setTaskDescripcion(e.target.value)} placeholder="Instrucciones" rows={2} style={{ ...textInput, resize: 'vertical' }} />
               <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
-                <label style={{ fontSize: 13, color: 'oklch(48% 0.01 60)' }}>Fecha de entrega</label>
-                <input type="date" value={taskFecha} onChange={(e) => setTaskFecha(e.target.value)} style={{ padding: '9px 10px', border: '1px solid oklch(88% 0.008 60)', borderRadius: 8, fontSize: 14 }} />
+                <label style={{ fontSize: 13, color: 'oklch(48% 0.01 60)' }}>Fecha y hora de entrega</label>
+                <input type="datetime-local" value={taskFechaHora} onChange={(e) => setTaskFechaHora(e.target.value)} style={{ padding: '9px 10px', border: '1px solid oklch(88% 0.008 60)', borderRadius: 8, fontSize: 14 }} />
               </div>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, color: 'oklch(45% 0.01 60)' }}>
+                <input type="checkbox" checked={taskPermiteTardia} onChange={(e) => setTaskPermiteTardia(e.target.checked)} /> Permitir entrega tardía
+              </label>
+              {editingArchivoActual && (
+                <div style={{ fontSize: 12, color: 'oklch(48% 0.01 60)' }}>
+                  Archivo actual: <ArchivoLink archivoPath={editingArchivoActual} fetchUrl={obtenerUrlArchivoTarea} />
+                </div>
+              )}
               <label style={{ display: 'inline-block', padding: '9px 14px', borderRadius: 8, background: 'oklch(93% 0.006 60)', fontSize: 12, fontWeight: 600, width: 'fit-content' }}>
-                Adjuntar material de apoyo
+                {editingArchivoActual ? 'Reemplazar material de apoyo' : 'Adjuntar material de apoyo'}
                 <input type="file" style={{ display: 'none' }} onChange={(e) => setTaskArchivo(e.target.files?.[0] ?? null)} />
               </label>
               {taskArchivo && <div style={{ fontSize: 12, color: 'oklch(48% 0.01 60)' }}>Adjunto: {taskArchivo.name}</div>}
-              {crearTareaMutation.isError && (
+              {guardarTareaMutation.isError && (
                 <div style={{ fontSize: 13, color: 'oklch(55% 0.18 25)' }}>
-                  {crearTareaMutation.error instanceof Error ? crearTareaMutation.error.message : 'No se pudo asignar la tarea.'}
+                  {guardarTareaMutation.error instanceof Error ? guardarTareaMutation.error.message : 'No se pudo guardar la tarea.'}
                 </div>
               )}
               <div style={{ display: 'flex', gap: 10 }}>
-                <button style={primaryBtn} onClick={handleCrearTarea} disabled={!taskTitulo.trim() || !taskFecha || crearTareaMutation.isPending}>
-                  {crearTareaMutation.isPending ? 'Asignando...' : 'Asignar tarea'}
+                <button style={primaryBtn} onClick={handleGuardarTarea} disabled={!taskTitulo.trim() || !taskFechaHora || guardarTareaMutation.isPending}>
+                  {guardarTareaMutation.isPending ? (editingTareaId ? 'Guardando...' : 'Asignando...') : (editingTareaId ? 'Guardar cambios' : 'Asignar tarea')}
                 </button>
                 <button style={cancelBtn} onClick={cerrarFormularioTarea}>Cancelar</button>
               </div>
@@ -243,58 +313,21 @@ function TareasTab({ state, a, isTeacher, entity }: {
           {showQuizForm && (
             <div style={formBox}>
               <input type="text" value={quizTitulo} onChange={(e) => setQuizTitulo(e.target.value)} placeholder="Título del cuestionario" style={textInput} />
-
-              {quizPreguntas.length > 0 && (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                  {quizPreguntas.map((q, i) => (
-                    <div key={i} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 10px', background: 'oklch(96% 0.006 60)', borderRadius: 7, fontSize: 13 }}>
-                      <span>{q.enunciado} ({q.tipo === 'auto' ? 'Automática' : 'Manual'})</span>
-                      <button style={{ background: 'none', color: 'oklch(55% 0.18 25)', fontSize: 12, fontWeight: 600 }} onClick={() => handleQuitarPregunta(i)}>Quitar</button>
-                    </div>
-                  ))}
-                </div>
-              )}
-
-              <div style={{ borderTop: '1px solid oklch(93% 0.006 60)', paddingTop: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
-                <div style={{ fontSize: 13, fontWeight: 700, color: 'oklch(45% 0.01 60)' }}>Nueva pregunta</div>
-                <textarea value={qEnunciado} onChange={(e) => setQEnunciado(e.target.value)} placeholder="Escribe la pregunta" rows={2} style={{ ...textInput, resize: 'vertical' }} />
-                <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
-                  <button style={{ padding: '8px 14px', borderRadius: 7, fontSize: 12, fontWeight: 600, background: qTipo === 'auto' ? 'oklch(58% 0.19 258)' : 'oklch(93% 0.006 60)', color: qTipo === 'auto' ? 'white' : 'oklch(35% 0.01 60)' }} onClick={() => setQTipo('auto')}>
-                    Calificación automática
-                  </button>
-                  <button style={{ padding: '8px 14px', borderRadius: 7, fontSize: 12, fontWeight: 600, background: qTipo === 'manual' ? 'oklch(58% 0.19 258)' : 'oklch(93% 0.006 60)', color: qTipo === 'manual' ? 'white' : 'oklch(35% 0.01 60)' }} onClick={() => setQTipo('manual')}>
-                    Calificación manual
-                  </button>
-                </div>
-                {qTipo === 'auto' && (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                    <div style={{ fontSize: 12, color: 'oklch(48% 0.01 60)' }}>Marca la opción correcta:</div>
-                    {qOpciones.map((val, i) => (
-                      <div key={i} style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                        <input type="radio" checked={qCorrectIndex === i} onChange={() => setQCorrectIndex(i)} />
-                        <input type="text" value={val} onChange={(e) => setQOpcion(i, e.target.value)} placeholder="Opción" style={{ flex: 1, padding: '8px 10px', border: '1px solid oklch(88% 0.008 60)', borderRadius: 7, fontSize: 13 }} />
-                        {qOpciones.length > 2 && (
-                          <button style={{ background: 'none', color: 'oklch(55% 0.18 25)', fontSize: 12 }} onClick={() => removeQOpcion(i)}>✕</button>
-                        )}
-                      </div>
-                    ))}
-                    {qOpciones.length < 4 && (
-                      <button style={{ background: 'none', color: 'oklch(58% 0.19 258)', fontSize: 12, fontWeight: 600, textAlign: 'left' }} onClick={addQOpcion}>+ Agregar opción</button>
-                    )}
-                  </div>
-                )}
-                <button
-                  style={{ padding: '8px 14px', borderRadius: 7, background: 'oklch(96% 0.006 60)', fontSize: 12, fontWeight: 600, width: 'fit-content' }}
-                  onClick={handleAgregarPregunta}
-                  disabled={!qEnunciado.trim() || (qTipo === 'auto' && qOpciones.filter((o) => o.trim()).length < 2)}
-                >
-                  + Agregar pregunta al cuestionario
-                </button>
+              <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
+                <label style={{ fontSize: 13, color: 'oklch(48% 0.01 60)' }}>Fecha límite (opcional)</label>
+                <input type="datetime-local" value={quizFechaHora} onChange={(e) => setQuizFechaHora(e.target.value)} style={{ padding: '9px 10px', border: '1px solid oklch(88% 0.008 60)', borderRadius: 8, fontSize: 14 }} />
               </div>
+
+              <CuestionarioBuilder value={quizPreguntas} onChange={setQuizPreguntas} />
 
               {crearCuestionarioMutation.isError && (
                 <div style={{ fontSize: 13, color: 'oklch(55% 0.18 25)' }}>
                   {crearCuestionarioMutation.error instanceof Error ? crearCuestionarioMutation.error.message : 'No se pudo asignar el cuestionario.'}
+                </div>
+              )}
+              {quizPreguntas.length === 0 && (
+                <div style={{ fontSize: 12, color: 'oklch(50% 0.01 60)' }}>
+                  Agrega al menos una pregunta con "+ Agregar pregunta al cuestionario" para poder asignarlo.
                 </div>
               )}
 
@@ -310,51 +343,99 @@ function TareasTab({ state, a, isTeacher, entity }: {
       )}
 
       {(tareasQuery.isLoading || cuestionariosQuery.isLoading) && <div style={emptyMsg}>Cargando tareas...</div>}
-      {currentTasks.map((item) => <ItemCard key={item.id} item={item} />)}
-      {cuestionarios.map((c: any) => (
-        <CuestionarioCard
-          key={c.id}
-          cuestionario={c}
-          isTeacher={isTeacher}
-          alumnoIdDelEstudiante={isTeacher && 'alumnoId' in entity ? entity.alumnoId : undefined}
-        />
-      ))}
-      {!tareasQuery.isLoading && !cuestionariosQuery.isLoading && currentTasks.length === 0 && cuestionarios.length === 0 && (
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+        {tareas.map((t: any) => {
+          const item = buildRealTareaView(
+            t, isTeacher,
+            !isTeacher && t.estado === 'pendiente' && !tareaEstaVencida(t) ? a.openEntrega('task', t.id, entity.vinculoId) : null,
+            isTeacher && t.estado === 'entregada' ? a.openCalificar('task', t.id, entity.vinculoId) : null,
+          );
+          return <ItemRow key={item.id} item={item} onClick={() => navigate(`${prefix}/${entity.vinculoId}/tareas/${t.id}`)} />;
+        })}
+        {cuestionarios.map((c: any) => (
+          <CuestionarioRow
+            key={c.id}
+            cuestionario={c}
+            isTeacher={isTeacher}
+            alumnoIdDelEstudiante={alumnoIdDelEstudiante}
+            onClick={() => navigate(`${prefix}/${entity.vinculoId}/tareas/${c.id}`)}
+          />
+        ))}
+      </div>
+      {!tareasQuery.isLoading && !cuestionariosQuery.isLoading && tareas.length === 0 && cuestionarios.length === 0 && (
         <div style={emptyMsg}>Sin tareas ni cuestionarios asignados por ahora.</div>
       )}
     </>
   );
 }
 
-function ExamenesTab({ state, a, isTeacher, entity }: {
-  state: AppState; a: Actions; isTeacher: boolean; entity: Student | Profesor;
+function ExamenesTab({ state, a, isTeacher, entity, itemId }: {
+  state: AppState; a: Actions; isTeacher: boolean; entity: Student | Profesor; itemId?: string;
 }) {
+  const navigate = useNavigate();
+  const prefix = isTeacher ? '/profesor' : '/alumno';
+  const alumnoIdDelEstudiante = isTeacher && 'alumnoId' in entity ? entity.alumnoId : undefined;
+
   const examenesQuery = useExamenesQuery(entity.vinculoId);
-  const examenes = examenesQuery.data ?? [];
-  const currentExams = examenes.map((t: any) => buildRealExamenView(
-    t, isTeacher,
-    !isTeacher && t.estado === 'pendiente' ? a.openEntrega('exam', t.id, entity.vinculoId) : null,
-    isTeacher && t.estado === 'entregada' ? a.openCalificar('exam', t.id, entity.vinculoId) : null,
-  ));
+  const examenes: any[] = examenesQuery.data ?? [];
+  const examenesArchivo = examenes.filter((t) => t.tipo === 'archivo');
+  const examenesCuestionario = examenes.filter((t) => t.tipo === 'cuestionario');
 
   const crearExamenMutation = useCrearExamenMutation(entity.vinculoId);
   const [showExamForm, setShowExamForm] = useState(false);
+  const [examTipo, setExamTipo] = useState<'archivo' | 'cuestionario'>('archivo');
   const [examTitulo, setExamTitulo] = useState('');
-  const [examFecha, setExamFecha] = useState('');
+  const [examFechaHora, setExamFechaHora] = useState('');
   const [examArchivo, setExamArchivo] = useState<File | null>(null);
+  const [examIndicaciones, setExamIndicaciones] = useState('');
+  const [examMaterialAdicional, setExamMaterialAdicional] = useState<File | null>(null);
+  const [examPreguntas, setExamPreguntas] = useState<PreguntaDraft[]>([]);
 
   function cerrarFormularioExamen() {
     setShowExamForm(false);
+    setExamTipo('archivo');
     setExamTitulo('');
-    setExamFecha('');
+    setExamFechaHora('');
     setExamArchivo(null);
+    setExamIndicaciones('');
+    setExamMaterialAdicional(null);
+    setExamPreguntas([]);
   }
 
   function handleCrearExamen() {
     crearExamenMutation.mutate(
-      { titulo: examTitulo, archivoExamen: examArchivo, fecha: examFecha || null },
+      {
+        titulo: examTitulo, tipo: examTipo, fecha: limaDatetimeLocalToIso(examFechaHora),
+        indicaciones: examIndicaciones.trim() || null, materialAdicional: examMaterialAdicional,
+        archivoExamen: examTipo === 'archivo' ? examArchivo : undefined,
+        preguntas: examTipo === 'cuestionario' ? examPreguntas : undefined,
+      },
       { onSuccess: cerrarFormularioExamen },
     );
+  }
+
+  const puedeAsignar = examTipo === 'archivo'
+    ? !!examTitulo.trim() && !!examFechaHora
+    : !!examTitulo.trim() && examPreguntas.length > 0;
+
+  if (itemId) {
+    const examen = examenes.find((e) => e.id === itemId);
+    const volver = (
+      <Link to={`${prefix}/${entity.vinculoId}/examenes`} style={{ fontSize: 13, fontWeight: 600, color: 'oklch(48% 0.01 60)' }}>
+        ← Volver a exámenes
+      </Link>
+    );
+
+    if (examen) {
+      return (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+          {volver}
+          <DetalleExamen examen={examen} isTeacher={isTeacher} vinculoId={entity.vinculoId} a={a} alumnoIdDelEstudiante={alumnoIdDelEstudiante} />
+        </div>
+      );
+    }
+    if (examenesQuery.isLoading) return <div style={emptyMsg}>Cargando...</div>;
+    return <div style={emptyMsg}>No se encontró el elemento. {volver}</div>;
   }
 
   return (
@@ -366,23 +447,52 @@ function ExamenesTab({ state, a, isTeacher, entity }: {
           </div>
           {showExamForm && (
             <div style={formBox}>
+              <div style={{ display: 'flex', gap: 10 }}>
+                <button style={{ flex: 1, padding: 9, borderRadius: 7, fontSize: 13, fontWeight: 600, background: examTipo === 'archivo' ? 'oklch(58% 0.19 258)' : 'oklch(93% 0.006 60)', color: examTipo === 'archivo' ? 'white' : 'oklch(35% 0.01 60)' }} onClick={() => setExamTipo('archivo')}>
+                  Con archivo
+                </button>
+                <button style={{ flex: 1, padding: 9, borderRadius: 7, fontSize: 13, fontWeight: 600, background: examTipo === 'cuestionario' ? 'oklch(58% 0.19 258)' : 'oklch(93% 0.006 60)', color: examTipo === 'cuestionario' ? 'white' : 'oklch(35% 0.01 60)' }} onClick={() => setExamTipo('cuestionario')}>
+                  Tipo cuestionario
+                </button>
+              </div>
+
               <input type="text" value={examTitulo} onChange={(e) => setExamTitulo(e.target.value)} placeholder="Título del examen" style={textInput} />
               <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
-                <label style={{ fontSize: 13, color: 'oklch(48% 0.01 60)' }}>Fecha</label>
-                <input type="date" value={examFecha} onChange={(e) => setExamFecha(e.target.value)} style={{ padding: '9px 10px', border: '1px solid oklch(88% 0.008 60)', borderRadius: 8, fontSize: 14 }} />
+                <label style={{ fontSize: 13, color: 'oklch(48% 0.01 60)' }}>Fecha y hora</label>
+                <input type="datetime-local" value={examFechaHora} onChange={(e) => setExamFechaHora(e.target.value)} style={{ padding: '9px 10px', border: '1px solid oklch(88% 0.008 60)', borderRadius: 8, fontSize: 14 }} />
               </div>
+              <textarea value={examIndicaciones} onChange={(e) => setExamIndicaciones(e.target.value)} placeholder="Indicaciones para el alumno (opcional)" rows={2} style={{ ...textInput, resize: 'vertical' }} />
               <label style={{ display: 'inline-block', padding: '9px 14px', borderRadius: 8, background: 'oklch(93% 0.006 60)', fontSize: 12, fontWeight: 600, width: 'fit-content' }}>
-                Adjuntar material de apoyo
-                <input type="file" style={{ display: 'none' }} onChange={(e) => setExamArchivo(e.target.files?.[0] ?? null)} />
+                Adjuntar material adicional
+                <input type="file" style={{ display: 'none' }} onChange={(e) => setExamMaterialAdicional(e.target.files?.[0] ?? null)} />
               </label>
-              {examArchivo && <div style={{ fontSize: 12, color: 'oklch(48% 0.01 60)' }}>Adjunto: {examArchivo.name}</div>}
+              {examMaterialAdicional && <div style={{ fontSize: 12, color: 'oklch(48% 0.01 60)' }}>Adjunto: {examMaterialAdicional.name}</div>}
+
+              {examTipo === 'archivo' ? (
+                <>
+                  <label style={{ display: 'inline-block', padding: '9px 14px', borderRadius: 8, background: 'oklch(93% 0.006 60)', fontSize: 12, fontWeight: 600, width: 'fit-content' }}>
+                    Adjuntar archivo del examen
+                    <input type="file" style={{ display: 'none' }} onChange={(e) => setExamArchivo(e.target.files?.[0] ?? null)} />
+                  </label>
+                  {examArchivo && <div style={{ fontSize: 12, color: 'oklch(48% 0.01 60)' }}>Adjunto: {examArchivo.name}</div>}
+                </>
+              ) : (
+                <CuestionarioBuilder value={examPreguntas} onChange={setExamPreguntas} />
+              )}
+
               {crearExamenMutation.isError && (
                 <div style={{ fontSize: 13, color: 'oklch(55% 0.18 25)' }}>
                   {crearExamenMutation.error instanceof Error ? crearExamenMutation.error.message : 'No se pudo asignar el examen.'}
                 </div>
               )}
+              {examTipo === 'cuestionario' && examPreguntas.length === 0 && (
+                <div style={{ fontSize: 12, color: 'oklch(50% 0.01 60)' }}>
+                  Agrega al menos una pregunta con "+ Agregar pregunta al cuestionario" para poder asignarlo.
+                </div>
+              )}
+
               <div style={{ display: 'flex', gap: 10 }}>
-                <button style={primaryBtn} onClick={handleCrearExamen} disabled={!examTitulo.trim() || !examFecha || crearExamenMutation.isPending}>
+                <button style={primaryBtn} onClick={handleCrearExamen} disabled={!puedeAsignar || crearExamenMutation.isPending}>
                   {crearExamenMutation.isPending ? 'Asignando...' : 'Asignar examen'}
                 </button>
                 <button style={cancelBtn} onClick={cerrarFormularioExamen}>Cancelar</button>
@@ -392,8 +502,29 @@ function ExamenesTab({ state, a, isTeacher, entity }: {
         </>
       )}
       {examenesQuery.isLoading && <div style={emptyMsg}>Cargando exámenes...</div>}
-      {currentExams.map((item) => <ItemCard key={item.id} item={item} />)}
-      {!examenesQuery.isLoading && currentExams.length === 0 && <div style={emptyMsg}>Sin exámenes programados.</div>}
+
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+        {examenesArchivo.map((t) => {
+          const item = buildRealExamenView(
+            t, isTeacher,
+            !isTeacher && t.estado === 'pendiente' ? a.openEntrega('exam', t.id, entity.vinculoId) : null,
+            isTeacher && t.estado === 'entregada' ? a.openCalificar('exam', t.id, entity.vinculoId) : null,
+          );
+          return <ItemRow key={item.id} item={item} onClick={() => navigate(`${prefix}/${entity.vinculoId}/examenes/${t.id}`)} />;
+        })}
+
+        {examenesCuestionario.map((t) => (
+          <CuestionarioRow
+            key={t.id}
+            cuestionario={t.cuestionarios}
+            isTeacher={isTeacher}
+            alumnoIdDelEstudiante={alumnoIdDelEstudiante}
+            onClick={() => navigate(`${prefix}/${entity.vinculoId}/examenes/${t.id}`)}
+          />
+        ))}
+      </div>
+
+      {!examenesQuery.isLoading && examenesArchivo.length === 0 && examenesCuestionario.length === 0 && <div style={emptyMsg}>Sin exámenes programados.</div>}
     </>
   );
 }
@@ -570,17 +701,29 @@ function ChatTab({ entity }: { entity: Student | Profesor }) {
             {mensajesQuery.isFetchingNextPage ? 'Cargando...' : 'Ver mensajes anteriores'}
           </button>
         )}
-        {mensajes.map((msg) => (
-          <div key={msg.id} style={{ display: 'flex', justifyContent: mine(msg.emisor_id) ? 'flex-end' : 'flex-start' }}>
-            <div style={{ maxWidth: '70%', background: mine(msg.emisor_id) ? 'oklch(58% 0.19 258)' : 'oklch(94% 0.006 60)', color: mine(msg.emisor_id) ? 'white' : 'oklch(25% 0.01 60)', padding: '10px 14px', borderRadius: 12 }}>
-              {msg.texto && <div style={{ fontSize: 14, lineHeight: 1.4 }}>{msg.texto}</div>}
-              {msg.archivo_path && <ChatAdjunto archivoPath={msg.archivo_path} />}
-              <div style={{ fontSize: 11, opacity: 0.7, marginTop: 4 }}>
-                {new Date(msg.creado_en).toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' })}
+        {mensajes.map((msg, i) => {
+          const fechaClave = new Date(msg.creado_en).toLocaleDateString('en-CA', { timeZone: 'America/Lima' });
+          const fechaClaveAnterior = i > 0 ? new Date(mensajes[i - 1].creado_en).toLocaleDateString('en-CA', { timeZone: 'America/Lima' }) : null;
+          const mostrarSeparador = fechaClave !== fechaClaveAnterior;
+          return (
+            <div key={msg.id}>
+              {mostrarSeparador && (
+                <div style={{ textAlign: 'center', fontSize: 12, fontWeight: 600, color: 'oklch(55% 0.01 60)', margin: '10px 0' }}>
+                  {fmtFechaSeparador(msg.creado_en)}
+                </div>
+              )}
+              <div style={{ display: 'flex', justifyContent: mine(msg.emisor_id) ? 'flex-end' : 'flex-start' }}>
+                <div style={{ maxWidth: '70%', background: mine(msg.emisor_id) ? 'oklch(58% 0.19 258)' : 'oklch(94% 0.006 60)', color: mine(msg.emisor_id) ? 'white' : 'oklch(25% 0.01 60)', padding: '10px 14px', borderRadius: 12 }}>
+                  {msg.texto && <div style={{ fontSize: 14, lineHeight: 1.4 }}>{msg.texto}</div>}
+                  {msg.archivo_path && <ChatAdjunto archivoPath={msg.archivo_path} />}
+                  <div style={{ fontSize: 11, opacity: 0.7, marginTop: 4 }}>
+                    {new Date(msg.creado_en).toLocaleTimeString('es-PE', { timeZone: 'America/Lima', hour: '2-digit', minute: '2-digit' })}
+                  </div>
+                </div>
               </div>
             </div>
-          </div>
-        ))}
+          );
+        })}
         {mensajes.length === 0 && <div style={emptyMsg}>Aún no hay mensajes. Escribe el primero.</div>}
       </div>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 20, maxWidth: 640 }}>
@@ -596,7 +739,11 @@ function ChatTab({ entity }: { entity: Student | Profesor }) {
             📎
             <input type="file" accept="image/*,application/pdf" style={{ display: 'none' }} onChange={handleSeleccionarArchivo} />
           </label>
-          <input type="text" value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="Escribe un mensaje" style={{ flex: 1, padding: '12px 14px', border: '1px solid oklch(88% 0.008 60)', borderRadius: 24, fontSize: 14 }} />
+          <input
+            type="text" value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="Escribe un mensaje"
+            onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); handleEnviar(); } }}
+            style={{ flex: 1, padding: '12px 14px', border: '1px solid oklch(88% 0.008 60)', borderRadius: 24, fontSize: 14 }}
+          />
           <button style={{ padding: '0 22px', borderRadius: 24, background: 'oklch(58% 0.19 258)', color: 'white', fontWeight: 700, fontSize: 14 }} onClick={handleEnviar} disabled={!draft.trim() && !archivoAdjunto}>
             Enviar
           </button>
@@ -607,32 +754,7 @@ function ChatTab({ entity }: { entity: Student | Profesor }) {
 }
 
 function ChatAdjunto({ archivoPath }: { archivoPath: string }) {
-  const { data: url, isLoading } = useQuery({
-    queryKey: ['chat-adjunto-url', archivoPath],
-    queryFn: () => obtenerUrlAdjunto(archivoPath),
-    staleTime: 50 * 1000,
-  });
-
-  const nombreArchivo = archivoPath.split('/').pop()?.replace(REGEX_PREFIJO_TIMESTAMP, '') ?? archivoPath;
-  const esImagen = REGEX_EXTENSION_IMAGEN.test(archivoPath);
-
-  if (isLoading || !url) {
-    return <div style={{ fontSize: 12, opacity: 0.7, marginTop: 6 }}>Cargando adjunto...</div>;
-  }
-
-  if (esImagen) {
-    return (
-      <a href={url} target="_blank" rel="noreferrer" style={{ display: 'block', marginTop: 6 }}>
-        <img src={url} alt={nombreArchivo} style={{ maxWidth: 220, maxHeight: 220, borderRadius: 8, display: 'block' }} />
-      </a>
-    );
-  }
-
-  return (
-    <a href={url} target="_blank" rel="noreferrer" style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 6, fontSize: 12, fontWeight: 600, textDecoration: 'underline', color: 'inherit' }}>
-      📄 {nombreArchivo}
-    </a>
-  );
+  return <ArchivoLink archivoPath={archivoPath} fetchUrl={obtenerUrlAdjunto} />;
 }
 
 function PagosTab({ state, a, isTeacher, entity }: { state: AppState; a: Actions; isTeacher: boolean; entity: Student | Profesor }) {

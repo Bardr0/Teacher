@@ -1,9 +1,13 @@
+import { useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import type { AppState } from '../state';
 import type { Actions } from '../useApp';
 import type { PaymentStatus, Tab } from '../types';
 import { useAuth } from '../hooks/useAuth';
 import { useNoLeidosPorVinculo } from '../hooks/useChat';
+import { usePerfilQuery } from '../hooks/useCuenta';
+import { useDesvincularVinculoMutation } from '../hooks/useVinculos';
+import type { ConteoPorVinculo } from '../lib/notificacionesService';
 
 const TABS: [Tab, string, string][] = [
   ['tareas', 'Tareas', 'TA'],
@@ -20,18 +24,32 @@ const PAYMENT_BADGE: Record<PaymentStatus, { bg: string; color: string; label: s
   vencido: { bg: 'oklch(94% 0.03 25)', color: 'oklch(45% 0.15 25)', label: 'Vencido' },
 };
 
-export default function Sidebar({ state, actions: a, isTeacher }: { state: AppState; actions: Actions; isTeacher: boolean }) {
+export default function Sidebar({ state, actions: a, isTeacher, notificaciones }: { state: AppState; actions: Actions; isTeacher: boolean; notificaciones: ConteoPorVinculo }) {
   const { usuario, signOut } = useAuth();
+  const perfilQuery = usePerfilQuery(usuario?.id ?? '');
   const navigate = useNavigate();
   const { vinculoId: activeVinculoId, tab: activeTabParam } = useParams<{ vinculoId?: string; tab?: string }>();
   const prefix = isTeacher ? '/profesor' : '/alumno';
   const sidebarExpanded = !state.sidebarCollapsed;
   const roleLabel = isTeacher ? 'Profesor' : 'Alumno';
-  const currentUserName = isTeacher ? state.teacher.name : state.student.name;
+  const currentUserName = perfilQuery.data?.nombre ?? (isTeacher ? state.teacher.name : state.student.name);
+
+  const desvincularMutation = useDesvincularVinculoMutation(isTeacher ? (usuario?.id ?? null) : null);
+  const [desvinculando, setDesvinculando] = useState<{ vinculoId: string; nombre: string } | null>(null);
 
   function goToVinculo(vinculoId: string) {
     navigate(`${prefix}/${vinculoId}/tareas`);
     a.expandMenu();
+  }
+
+  function confirmarDesvincular() {
+    if (!desvinculando) return;
+    desvincularMutation.mutate(desvinculando.vinculoId, {
+      onSuccess: () => {
+        if (desvinculando.vinculoId === activeVinculoId) navigate(prefix);
+        setDesvinculando(null);
+      },
+    });
   }
 
   type Row = {
@@ -108,6 +126,7 @@ export default function Sidebar({ state, actions: a, isTeacher }: { state: AppSt
                 <div style={{ padding: '2px 8px 8px', display: 'flex', flexDirection: 'column', gap: 2 }}>
                   {TABS.map(([key, label, abbr]) => {
                     const active = activeTabParam === key;
+                    const conteoCategoria = key !== 'chat' && key !== 'pagos' ? notificaciones[row.vinculoId]?.[key] : undefined;
                     return (
                       <button
                         key={key}
@@ -117,10 +136,23 @@ export default function Sidebar({ state, actions: a, isTeacher }: { state: AppSt
                         <span style={{ width: 20, height: 20, borderRadius: 5, background: active ? 'oklch(58% 0.19 258)' : 'oklch(38% 0.05 190)', flex: 'none', fontSize: 10, display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 700, color: 'white' }}>
                           {abbr}
                         </span>
-                        <span style={{ fontSize: 13, fontWeight: 600, color: active ? 'white' : 'oklch(85% 0.02 35)' }}>{label}</span>
+                        <span style={{ fontSize: 13, fontWeight: 600, color: active ? 'white' : 'oklch(85% 0.02 35)', flex: 1 }}>{label}</span>
+                        {!!conteoCategoria && (
+                          <span style={{ fontSize: 10, fontWeight: 700, minWidth: 16, height: 16, padding: '0 4px', borderRadius: 8, background: 'oklch(58% 0.19 25)', color: 'white', display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 'none' }}>
+                            {conteoCategoria > 9 ? '9+' : conteoCategoria}
+                          </span>
+                        )}
                       </button>
                     );
                   })}
+                  {isTeacher && (
+                    <button
+                      style={{ textAlign: 'left', padding: '9px 10px', marginTop: 4, borderRadius: 7, fontSize: 12, fontWeight: 600, color: 'oklch(72% 0.16 25)' }}
+                      onClick={(e) => { e.stopPropagation(); setDesvinculando({ vinculoId: row.vinculoId, nombre: row.name }); }}
+                    >
+                      Desvincular alumno
+                    </button>
+                  )}
                 </div>
               )}
             </div>
@@ -142,6 +174,41 @@ export default function Sidebar({ state, actions: a, isTeacher }: { state: AppSt
           <span>⎋</span>{sidebarExpanded && <span>Cerrar sesión</span>}
         </button>
       </div>
+
+      {desvinculando && (
+        <div
+          style={{ position: 'fixed', inset: 0, background: 'oklch(20% 0 0 / 0.45)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 50 }}
+          onClick={() => !desvincularMutation.isPending && setDesvinculando(null)}
+        >
+          <div style={{ background: 'white', borderRadius: 14, padding: 28, width: 380, color: 'oklch(22% 0.01 60)' }} onClick={(e) => e.stopPropagation()}>
+            <div style={{ fontFamily: "'Sora',sans-serif", fontWeight: 700, fontSize: 18, marginBottom: 16 }}>
+              ¿Desvincular a {desvinculando.nombre}?
+            </div>
+            <div style={{ fontSize: 14, color: 'oklch(45% 0.01 60)', marginBottom: 16 }}>
+              Esta acción es irreversible: se borran también sus tareas, exámenes, material, calificaciones y el historial de chat con este alumno.
+            </div>
+            {desvincularMutation.isError && (
+              <div style={{ fontSize: 13, color: 'oklch(55% 0.18 25)', marginBottom: 12 }}>
+                No se pudo desvincular. Intenta de nuevo.
+              </div>
+            )}
+            <button
+              style={{ width: '100%', padding: 11, borderRadius: 8, background: 'oklch(55% 0.18 25)', color: 'white', fontWeight: 700, fontSize: 14 }}
+              onClick={confirmarDesvincular}
+              disabled={desvincularMutation.isPending}
+            >
+              {desvincularMutation.isPending ? 'Desvinculando...' : 'Sí, desvincular'}
+            </button>
+            <button
+              style={{ width: '100%', marginTop: 8, padding: 9, background: 'none', fontSize: 13, color: 'oklch(50% 0.01 60)' }}
+              onClick={() => setDesvinculando(null)}
+              disabled={desvincularMutation.isPending}
+            >
+              Cancelar
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

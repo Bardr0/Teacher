@@ -1,5 +1,6 @@
-import { lazy, Suspense, useEffect } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { Navigate, Route, Routes, useNavigate } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
 import { useAuth } from './hooks/useAuth';
 import { useApp } from './useApp';
 import RutaProtegida from './components/RutaProtegida';
@@ -35,9 +36,10 @@ function RedirectHome() {
 // cambia (por ejemplo, los tabs "Iniciar sesión"/"Registrarme" dentro de
 // AuthScreen navegan y actualizan el estado a la vez).
 function AuthGate({ modo }: { modo: 'login' | 'registro' }) {
-  const { session, usuario, loading } = useAuth();
+  const { session, usuario, loading, signUpProfesor, signOut } = useAuth();
   const realRole: Role = usuario?.rol === 'profesor' ? 'profesor' : usuario?.rol === 'alumno' ? 'alumno' : null;
-  const { state, actions } = useApp(realRole, undefined, undefined);
+  const queryClient = useQueryClient();
+  const { state, actions } = useApp(realRole, undefined, undefined, signUpProfesor, queryClient);
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -46,12 +48,44 @@ function AuthGate({ modo }: { modo: 'login' | 'registro' }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [modo]);
 
+  // La pestaña elegida ("Soy profesor"/"Soy alumno") no siempre coincide con
+  // el rol real de la cuenta que acaba de iniciar sesión — sin esto, entrar
+  // con una cuenta de alumno estando en "Soy profesor" (o viceversa) igual
+  // navegaba a la vista real por rol (abajo), sin ningún aviso. Este chequeo
+  // tiene que vivir ACÁ (no dentro de AuthScreen) porque es este mismo efecto
+  // el que decide si navegar fuera de /login — hacerlo en otro componente
+  // corre el riesgo de perder la carrera contra esta navegación.
+  const roleMismatch = !loading && !!session && !!realRole && state.authMode === 'login' && realRole !== state.authRole;
+
+  // El mensaje se guarda aparte (no se deriva de roleMismatch directo) porque
+  // signOut() invalida `session`, y con eso roleMismatch vuelve a false —
+  // sin este estado propio, el aviso desaparecería justo después de mostrarse.
+  const [mismatchMsg, setMismatchMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (roleMismatch && realRole) {
+      setMismatchMsg(`Esta cuenta es de ${realRole}. Cambia a "Soy ${realRole}" arriba e intenta de nuevo.`);
+      signOut();
+    }
+  }, [roleMismatch, realRole, signOut]);
+
+  // Se limpia al cambiar de pestaña — asumimos que es un nuevo intento.
+  useEffect(() => {
+    setMismatchMsg(null);
+  }, [state.authRole]);
+
   // profesorOnboardingDone solo importa DENTRO de este flujo (evita saltar
   // a la app antes de "pagar" el plan simulado) — una vez que se completa,
   // ya no hace falta seguir chequeándolo: se navega y esta pantalla se
   // desmonta.
   const isProfesorOnboarding = state.authMode === 'registro' && state.authRole === 'profesor' && !state.profesorOnboardingDone;
-  const shouldLeave = !loading && !!session && !isProfesorOnboarding;
+  // !!realRole es necesario, no cosmético: justo después de un signIn, hay un
+  // render intermedio donde session ya existe pero usuario (y por lo tanto
+  // realRole) todavía no cargó — sin este chequeo, shouldLeave podía dar true
+  // ahí mismo y el ternario de abajo navegaba a '/alumno' por default (bug
+  // preexistente), saliendo de /login antes de que este mismo efecto
+  // alcanzara a detectar un roleMismatch en el render correcto.
+  const shouldLeave = !loading && !!session && !!realRole && !isProfesorOnboarding && !roleMismatch;
 
   useEffect(() => {
     if (shouldLeave) navigate(realRole === 'profesor' ? '/profesor' : '/alumno', { replace: true });
@@ -63,7 +97,7 @@ function AuthGate({ modo }: { modo: 'login' | 'registro' }) {
 
   return (
     <Suspense fallback={<FullPageLoading />}>
-      <AuthScreen state={state} actions={actions} />
+      <AuthScreen state={state} actions={actions} roleMismatchError={mismatchMsg} />
     </Suspense>
   );
 }
@@ -92,6 +126,14 @@ export default function AppRoutes() {
           </RutaProtegida>
         }
       />
+      <Route
+        path="/profesor/:vinculoId/:tab/:itemId"
+        element={
+          <RutaProtegida rolRequerido="profesor">
+            <App />
+          </RutaProtegida>
+        }
+      />
 
       <Route
         path="/alumno"
@@ -103,6 +145,14 @@ export default function AppRoutes() {
       />
       <Route
         path="/alumno/:vinculoId/:tab"
+        element={
+          <RutaProtegida rolRequerido="alumno">
+            <App />
+          </RutaProtegida>
+        }
+      />
+      <Route
+        path="/alumno/:vinculoId/:tab/:itemId"
         element={
           <RutaProtegida rolRequerido="alumno">
             <App />

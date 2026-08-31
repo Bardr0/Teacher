@@ -167,10 +167,8 @@ export function useMarcarLeidosMutation(vinculoId: string, usuarioActualId: stri
 
 // Un COUNT(*) por vínculo (vía useQueries, porque el número de vínculos es
 // dinámico y los hooks no se pueden llamar dentro de un .map() normal).
-// Simple a propósito por ahora: se recalcula al montar/refrescar, sin
-// Realtime — ver conversación sobre si vale la pena un canal sin filtrar
-// por vinculo_id antes de agregarlo.
 export function useNoLeidosPorVinculo(vinculoIds: string[], usuarioActualId: string | null) {
+  const queryClient = useQueryClient();
   const resultados = useQueries({
     queries: vinculoIds.map((vinculoId) => ({
       queryKey: noLeidosKey(vinculoId),
@@ -179,6 +177,39 @@ export function useNoLeidosPorVinculo(vinculoIds: string[], usuarioActualId: str
       staleTime: 15 * 1000,
     })),
   });
+
+  // Empuja el contador en vivo: antes el badge del sidebar solo se
+  // recalculaba al montar/refrescar (staleTime 15s), así que un mensaje
+  // nuevo mientras estás en otra pestaña (ej. Tareas) no aparecía hasta
+  // recargar. Un solo canal para todos los vínculos del usuario (filtro
+  // `in`), a diferencia de useChatRealtime que abre uno por vínculo porque
+  // ahí sí hace falta pintar el mensaje — acá solo hace falta saber a qué
+  // vínculo pertenece para sumar 1.
+  // Nota: si el chat de ese vínculo ya está abierto, este contador puede
+  // sumar 1 igual (marcarComoLeidos solo corre al montar ChatTab, no en
+  // cada mensaje entrante) — mismo comportamiento que ya tenía "marcar
+  // leídos", no es una regresión nueva.
+  useEffect(() => {
+    if (!usuarioActualId || vinculoIds.length === 0) return;
+
+    const canal = supabase
+      .channel(`no-leidos-${usuarioActualId}`)
+      .on(
+        'postgres_changes',
+        { event: 'INSERT', schema: 'public', table: 'mensajes', filter: `vinculo_id=in.(${vinculoIds.join(',')})` },
+        (payload) => {
+          const msg = payload.new as { vinculo_id: string; emisor_id: string };
+          if (msg.emisor_id === usuarioActualId) return;
+          queryClient.setQueryData<number>(noLeidosKey(msg.vinculo_id), (old) => (old ?? 0) + 1);
+        },
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(canal);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [usuarioActualId, vinculoIds.join(',')]);
 
   const conteos: Record<string, number> = {};
   vinculoIds.forEach((vinculoId, i) => {

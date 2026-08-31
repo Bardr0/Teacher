@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import { supabase } from '../lib/supabaseClient';
 import type { Database } from '../lib/database.types';
@@ -10,6 +10,11 @@ export function useAuth() {
   const [session, setSession] = useState<Session | null>(null);
   const [usuario, setUsuario] = useState<Usuario | null>(null);
   const [loading, setLoading] = useState(true);
+  // Recuerda para qué usuario ya se cargó `usuario`, para no repetir el
+  // fetch (ni el loading de pantalla completa) cada vez que Supabase
+  // refresca el token — pasa seguido al recuperar el foco de la ventana —
+  // sin que haya cambiado realmente la persona logueada.
+  const usuarioIdCargadoRef = useRef<string | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -24,6 +29,7 @@ export function useAuth() {
       setSession(newSession);
       if (!newSession) {
         setUsuario(null);
+        usuarioIdCargadoRef.current = null;
         setLoading(false);
       }
     });
@@ -36,6 +42,7 @@ export function useAuth() {
 
   useEffect(() => {
     if (!session) return;
+    if (usuarioIdCargadoRef.current === session.user.id) return;
     let active = true;
     setLoading(true);
 
@@ -46,6 +53,7 @@ export function useAuth() {
       .single()
       .then(({ data, error }) => {
         if (!active) return;
+        usuarioIdCargadoRef.current = error ? null : session.user.id;
         setUsuario(error ? null : (data as Usuario));
         setLoading(false);
       });

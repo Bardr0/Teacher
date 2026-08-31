@@ -1,8 +1,10 @@
 import { lazy, Suspense } from 'react';
 import { useParams } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
 import { useApp } from './useApp';
 import { useAuth } from './hooks/useAuth';
-import { useVinculosAlumnoQuery, useVinculosProfesorQuery } from './hooks/useVinculos';
+import { useVinculosAlumnoQuery, useVinculosProfesorQuery, useVinculosRealtime } from './hooks/useVinculos';
+import { useNotificacionesPorCategoria } from './hooks/useNotificaciones';
 import Sidebar from './components/Sidebar';
 import type { Role } from './types';
 
@@ -18,14 +20,21 @@ const Modals = lazy(() => import('./components/Modals'));
 // La entidad seleccionada viene de :vinculoId en la URL, no de estado interno.
 export default function App() {
   const { vinculoId } = useParams<{ vinculoId?: string }>();
-  const { usuario, loading } = useAuth();
+  const { usuario, loading, signUpProfesor } = useAuth();
   const realRole: Role = usuario?.rol === 'profesor' ? 'profesor' : usuario?.rol === 'alumno' ? 'alumno' : null;
+  const queryClient = useQueryClient();
 
   const vinculosProfesor = useVinculosProfesorQuery(realRole === 'profesor' ? usuario!.id : null);
   const vinculosAlumno = useVinculosAlumnoQuery(realRole === 'alumno' ? usuario!.id : null);
   const vinculos = realRole === 'profesor' ? vinculosProfesor.data : realRole === 'alumno' ? vinculosAlumno.data : undefined;
+  useVinculosRealtime(usuario?.id ?? null, realRole, queryClient);
+  // Una sola instancia acá (no una por componente) — el hook abre su propio
+  // canal Realtime, y Sidebar + MainPanel se montan a la vez como hermanos;
+  // llamarlo en los dos duplicaría el canal y contaría cada notificación dos
+  // veces en el badge.
+  const notificaciones = useNotificacionesPorCategoria(usuario?.id ?? null);
 
-  const { state, actions, isTeacher, entity } = useApp(realRole, vinculos, vinculoId);
+  const { state, actions, isTeacher, entity } = useApp(realRole, vinculos, vinculoId, signUpProfesor, queryClient);
   const gridCols = state.sidebarCollapsed ? '76px 1fr' : '280px 1fr';
 
   if (loading) {
@@ -39,9 +48,9 @@ export default function App() {
   return (
     <div style={{ width: '100%', minHeight: '100vh', background: 'oklch(97% 0.008 220)', color: 'oklch(22% 0.01 60)' }}>
       <div style={{ display: 'grid', gridTemplateColumns: gridCols, minHeight: '100vh' }}>
-        <Sidebar state={state} actions={actions} isTeacher={isTeacher} />
+        <Sidebar state={state} actions={actions} isTeacher={isTeacher} notificaciones={notificaciones} />
         <Suspense fallback={<div style={{ padding: 40, fontSize: 14, color: 'oklch(48% 0.01 60)' }}>Cargando...</div>}>
-          <MainPanel state={state} actions={actions} isTeacher={isTeacher} entity={entity} />
+          <MainPanel state={state} actions={actions} isTeacher={isTeacher} entity={entity} notificaciones={notificaciones} />
         </Suspense>
       </div>
 

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ChangeEvent } from 'react';
+import type { QueryClient } from '@tanstack/react-query';
 import { type AppState, initialState } from './state';
 import { addDays, fmtDate, todayIso } from './utils';
 import type { Profesor, Role, Student } from './types';
@@ -6,8 +7,15 @@ import { generarCodigo, usarCodigo } from './lib/codigosService';
 import type { VinculoConNombre } from './lib/vinculosService';
 
 type Updater = Partial<AppState> | ((s: AppState) => Partial<AppState>);
+type SignUpProfesorFn = (email: string, password: string, nombre: string) => Promise<{ error: { message: string } | null }>;
 
-export function useApp(realRole: Role, vinculos: VinculoConNombre[] | undefined, vinculoId: string | undefined) {
+export function useApp(
+  realRole: Role,
+  vinculos: VinculoConNombre[] | undefined,
+  vinculoId: string | undefined,
+  signUpProfesor: SignUpProfesorFn,
+  queryClient: QueryClient,
+) {
   const [state, setState] = useState<AppState>(initialState);
   const toastTimer = useRef<number | undefined>(undefined);
 
@@ -102,21 +110,31 @@ export function useApp(realRole: Role, vinculos: VinculoConNombre[] | undefined,
 
   function selectPlan(key: 'mensual' | 'semestral') { return () => patch({ selectedPlanKey: key, authStep: 'pago' }); }
 
-  function submitPayment() {
+  async function submitPayment() {
     const c = state.cardForm;
     if (c.number.replace(/\s/g, '').length < 12) { patch({ authError: 'Número de tarjeta inválido.' }); return; }
     if (!c.exp || !c.cvv) { patch({ authError: 'Completa vencimiento y CVV.' }); return; }
     patch({ paying: true, authError: '' });
-    setTimeout(() => {
-      const plan = state.selectedPlanKey === 'semestral'
-        ? { name: 'Plan Semestral', price: 'S/ 259.00 / semestre', renews: '11 feb 2027' }
-        : { name: 'Plan Mensual', price: 'S/ 49.00 / mes', renews: '11 set 2026' };
-      patch((s) => ({
-        paying: false, profesorOnboardingDone: true,
-        teacher: { ...s.teacher, name: s.authForm.name, email: s.authForm.email, phone: s.authForm.phone, plan },
-        students: [],
-      }));
-    }, 900);
+
+    // El pago sigue simulado (sin Culqi todavía), pero la cuenta ya se crea
+    // de verdad acá — antes nunca se llamaba a signUpProfesor() y por eso
+    // el profesor nunca aparecía en Authentication > Users ni recibía el
+    // correo de confirmación.
+    const f = state.authForm;
+    const { error } = await signUpProfesor(f.email, f.password, f.name);
+    if (error) {
+      patch({ paying: false, authError: error.message });
+      return;
+    }
+
+    const plan = state.selectedPlanKey === 'semestral'
+      ? { name: 'Plan Semestral', price: 'S/ 259.00 / semestre', renews: '11 feb 2027' }
+      : { name: 'Plan Mensual', price: 'S/ 49.00 / mes', renews: '11 set 2026' };
+    patch((s) => ({
+      paying: false, profesorOnboardingDone: true,
+      teacher: { ...s.teacher, name: s.authForm.name, email: s.authForm.email, phone: s.authForm.phone, plan },
+      students: [],
+    }));
   }
 
   function logout() {
@@ -161,10 +179,6 @@ export function useApp(realRole: Role, vinculos: VinculoConNombre[] | undefined,
     try { navigator.clipboard.writeText(state.generatedCode ?? ''); } catch { /* ignore */ }
     toast('Código copiado.');
   }
-  function shareCodeWhatsapp() {
-    const text = encodeURIComponent('Hola, este es tu código para vincularte conmigo en Nodo: ' + state.generatedCode);
-    window.open('https://wa.me/?text=' + text, '_blank');
-  }
 
   // ---- add profesor (alumno) ----
   function setAddCodeInput(e: ChangeEvent<HTMLInputElement>) { patch({ addCodeInput: e.target.value, addCodeError: '' }); }
@@ -174,6 +188,9 @@ export function useApp(realRole: Role, vinculos: VinculoConNombre[] | undefined,
     try {
       await usarCodigo(code);
       patch({ addingCode: false, showAddProfesorModal: false, addCodeInput: '' });
+      // Invalida por prefijo (sin el id) porque acá no tenemos el usuarioId
+      // a mano — solo hay una sesión de alumno por pestaña, así que alcanza.
+      queryClient.invalidateQueries({ queryKey: ['vinculos', 'alumno'] });
       toast('¡Vinculado correctamente!');
     } catch (err) {
       patch({ addingCode: false, addCodeError: err instanceof Error ? err.message : 'Código inválido o expirado. Verifica con tu profesor.' });
@@ -254,7 +271,7 @@ export function useApp(realRole: Role, vinculos: VinculoConNombre[] | undefined,
     expandMenu,
     openAddAction, openSettings,
     changePlan,
-    setCodeModeUnico, setCodeModeMultiple, toggleCodeExpira, setCodeDias, generateCode, copyCode, shareCodeWhatsapp,
+    setCodeModeUnico, setCodeModeMultiple, toggleCodeExpira, setCodeDias, generateCode, copyCode,
     setAddCodeInput, submitAddCode,
     openEntrega, openCalificar,
     toggleNewBoleta, setNewBoletaConcepto, setNewBoletaMonto, setNewBoletaFechaLimite, toggleBoletaRecordatorio, saveNewBoleta,

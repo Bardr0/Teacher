@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { calificarPreguntasManuales, crearCuestionario, entregarRespuestas, listarCuestionarios, obtenerRespuestaAlumno } from '../lib/cuestionariosService';
+import { calificarPreguntasManuales, crearCuestionario, entregarRespuestas, listarCuestionarios, obtenerRespuestaAlumno, type PreguntaDraft } from '../lib/cuestionariosService';
 
 export function useCuestionariosQuery(vinculoId: string) {
   return useQuery({
@@ -12,10 +12,8 @@ export function useCuestionariosQuery(vinculoId: string) {
 export function useCrearCuestionarioMutation(vinculoId: string) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ titulo, preguntas }: {
-      titulo: string;
-      preguntas: Array<{ tipo: 'auto' | 'manual'; enunciado: string; opciones?: string[]; respuestaCorrecta?: string }>;
-    }) => crearCuestionario(vinculoId, titulo, preguntas),
+    mutationFn: ({ titulo, preguntas, fechaLimite }: { titulo: string; preguntas: PreguntaDraft[]; fechaLimite?: string | null }) =>
+      crearCuestionario(vinculoId, titulo, preguntas, false, fechaLimite ?? null),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['cuestionarios', vinculoId] });
     },

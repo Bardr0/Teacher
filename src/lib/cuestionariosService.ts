@@ -1,11 +1,22 @@
 import { FunctionsHttpError } from '@supabase/supabase-js';
 import { supabase } from './supabaseClient';
 
+export interface PreguntaDraft {
+  tipo: 'auto' | 'manual';
+  enunciado: string;
+  opciones?: string[];
+  respuestaCorrecta?: string;
+}
+
+// es_de_examen=false por defecto: excluye los cuestionarios creados desde
+// un examen (ver examenesService.crearExamen) — la pestaña Tareas nunca
+// debe mostrarlos, ya aparecen en la pestaña Exámenes.
 export async function listarCuestionarios(vinculoId: string) {
   const { data, error } = await supabase
     .from('cuestionarios')
     .select('*, preguntas(*)')
     .eq('vinculo_id', vinculoId)
+    .eq('es_de_examen', false)
     .order('creado_en', { ascending: false })
     .order('orden', { foreignTable: 'preguntas', ascending: true });
 
@@ -16,13 +27,13 @@ export async function listarCuestionarios(vinculoId: string) {
 export async function crearCuestionario(
   vinculoId: string,
   titulo: string,
-  preguntas: Array<{ tipo: 'auto' | 'manual'; enunciado: string; opciones?: string[]; respuestaCorrecta?: string }>,
+  preguntas: PreguntaDraft[],
+  esDeExamen = false,
+  fechaLimite: string | null = null,
 ) {
-  // Cast por el placeholder de Database en database.types.ts (Tables: never);
-  // deja de hacer falta en cuanto se corra `supabase gen types` con el esquema real.
   const { data: cuestionario, error: cuestionarioError } = await supabase
     .from('cuestionarios')
-    .insert({ vinculo_id: vinculoId, titulo } as never)
+    .insert({ vinculo_id: vinculoId, titulo, es_de_examen: esDeExamen, fecha_limite: fechaLimite } as never)
     .select()
     .single();
 

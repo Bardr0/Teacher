@@ -59,13 +59,17 @@ export async function actualizarPreferenciasNotificacion(
 }
 
 export async function obtenerSuscripcionActual(profesorId: string) {
+  // maybeSingle() y no single(): el flujo de pago sigue simulado (sin
+  // Culqi todavía) y nunca escribe acá, así que cualquier profesor puede
+  // legítimamente no tener ninguna fila — con single() eso era un 406 en
+  // cada carga de página en vez de un null silencioso.
   const { data, error } = await supabase
     .from('suscripciones_profesor')
     .select('*')
     .eq('profesor_id', profesorId)
     .order('fecha_inicio', { ascending: false })
     .limit(1)
-    .single();
+    .maybeSingle();
 
   if (error) throw error;
   return data;

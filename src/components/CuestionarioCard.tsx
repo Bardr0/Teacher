@@ -1,6 +1,7 @@
 import { useState, type CSSProperties } from 'react';
 import { useAuth } from '../hooks/useAuth';
 import { useCalificarPreguntasManualesMutation, useEntregarRespuestasMutation, useRespuestaAlumnoQuery } from '../hooks/useCuestionarios';
+import { fmtRealDateTime } from '../utils';
 
 const inputStyle: CSSProperties = {
   padding: '9px 10px',
@@ -22,9 +23,10 @@ interface Cuestionario {
   id: string;
   titulo: string;
   preguntas: Pregunta[];
+  fecha_limite?: string | null;
 }
 
-const ESTADO_MAP: Record<string, { label: string; color: string; bg: string }> = {
+export const ESTADO_MAP: Record<string, { label: string; color: string; bg: string }> = {
   respondiendo: { label: 'Pendiente', color: 'oklch(45% 0.1 80)', bg: 'oklch(94% 0.04 80)' },
   en_revision: { label: 'En revisión', color: 'oklch(42% 0.1 250)', bg: 'oklch(94% 0.02 250)' },
   calificado: { label: 'Calificado', color: 'oklch(40% 0.1 165)', bg: 'oklch(94% 0.03 165)' },
@@ -49,7 +51,6 @@ export default function CuestionarioCard({ cuestionario, isTeacher, alumnoIdDelE
 }) {
   const { usuario } = useAuth();
   const alumnoId = isTeacher ? (alumnoIdDelEstudiante ?? null) : (usuario?.id ?? null);
-  const [expanded, setExpanded] = useState(false);
   const preguntas = [...cuestionario.preguntas].sort((a, b) => a.orden - b.orden);
 
   const respuestaQuery = useRespuestaAlumnoQuery(cuestionario.id, alumnoId);
@@ -112,28 +113,24 @@ export default function CuestionarioCard({ cuestionario, isTeacher, alumnoIdDelE
 
   return (
     <div style={{ border: '1px solid oklch(90% 0.008 60)', borderRadius: 10, background: 'white', overflow: 'hidden' }}>
-      <div
-        style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, padding: 16, cursor: 'pointer' }}
-        onClick={() => setExpanded((e) => !e)}
-      >
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, padding: 16 }}>
         <div>
           <div style={{ fontSize: 14, fontWeight: 700 }}>{cuestionario.titulo}</div>
           <div style={{ fontSize: 12, color: 'oklch(52% 0.01 60)', marginTop: 6 }}>
             {preguntas.length} pregunta{preguntas.length === 1 ? '' : 's'}
           </div>
         </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flex: 'none' }}>
-          {(!isTeacher || !!respuestaReal) && (
-            <span style={{ fontSize: 11, fontWeight: 700, padding: '4px 9px', borderRadius: 6, whiteSpace: 'nowrap', background: sm.bg, color: sm.color }}>
-              {sm.label}
-            </span>
-          )}
-          <span style={{ fontSize: 12, color: 'oklch(55% 0.01 60)' }}>{expanded ? '▲' : '▼'}</span>
-        </div>
+        {(!isTeacher || !!respuestaReal) && (
+          <span style={{ fontSize: 11, fontWeight: 700, padding: '4px 9px', borderRadius: 6, whiteSpace: 'nowrap', background: sm.bg, color: sm.color, flex: 'none' }}>
+            {sm.label}
+          </span>
+        )}
       </div>
 
-      {expanded && (
-        <div style={{ padding: '0 16px 16px', borderTop: '1px solid oklch(93% 0.006 60)', paddingTop: 14, display: 'flex', flexDirection: 'column', gap: 16 }}>
+      <div style={{ padding: '0 16px 16px', borderTop: '1px solid oklch(93% 0.006 60)', paddingTop: 14, display: 'flex', flexDirection: 'column', gap: 16 }}>
+        {cuestionario.fecha_limite && (
+            <div style={{ fontSize: 12, color: 'oklch(48% 0.01 60)' }}>Fecha límite: {fmtRealDateTime(cuestionario.fecha_limite)}</div>
+          )}
           {isTeacher && !respuestaReal && (
             <div style={{ fontSize: 13, color: 'oklch(48% 0.01 60)' }}>El alumno todavía no entrega este cuestionario.</div>
           )}
@@ -260,11 +257,10 @@ export default function CuestionarioCard({ cuestionario, isTeacher, alumnoIdDelE
                 : `Nota final: ${(resultado.puntajeAuto + puntajeManualTotal).toFixed(2)} / 20`}
             </div>
           )}
-          {modeIsResultado && respuestaReal?.comentario_general && (
-            <div style={{ fontSize: 13, color: 'oklch(48% 0.01 60)' }}>{respuestaReal.comentario_general}</div>
-          )}
-        </div>
-      )}
+        {modeIsResultado && respuestaReal?.comentario_general && (
+          <div style={{ fontSize: 13, color: 'oklch(48% 0.01 60)' }}>{respuestaReal.comentario_general}</div>
+        )}
+      </div>
     </div>
   );
 }

@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { calificarTarea, crearTarea, entregarTarea, listarTareas } from '../lib/tareasService';
+import { calificarTarea, crearTarea, editarTarea, entregarTarea, listarTareas, type EditarTareaCambios } from '../lib/tareasService';
 
 export function useTareasQuery(vinculoId: string) {
   return useQuery({
@@ -12,9 +12,19 @@ export function useTareasQuery(vinculoId: string) {
 export function useCrearTareaMutation(vinculoId: string) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ titulo, descripcion, archivoApoyo, fechaEntrega }: {
-      titulo: string; descripcion: string; archivoApoyo: File | null; fechaEntrega: string | null;
-    }) => crearTarea(vinculoId, titulo, descripcion, archivoApoyo, fechaEntrega),
+    mutationFn: ({ titulo, descripcion, archivoApoyo, fechaEntrega, permiteEntregaTardia }: {
+      titulo: string; descripcion: string; archivoApoyo: File | null; fechaEntrega: string | null; permiteEntregaTardia: boolean;
+    }) => crearTarea(vinculoId, titulo, descripcion, archivoApoyo, fechaEntrega, permiteEntregaTardia),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['tareas', vinculoId] });
+    },
+  });
+}
+
+export function useEditarTareaMutation(vinculoId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, cambios }: { id: string; cambios: EditarTareaCambios }) => editarTarea(id, vinculoId, cambios),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['tareas', vinculoId] });
     },

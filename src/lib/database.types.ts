@@ -10,7 +10,7 @@ export type Database = {
   // Allows to automatically instantiate createClient with right options
   // instead of createClient<Database, { PostgrestVersion: 'XX' }>(URL, KEY)
   __InternalSupabase: {
-    PostgrestVersion: "14.15"
+    PostgrestVersion: "14.5"
   }
   public: {
     Tables: {
@@ -166,18 +166,24 @@ export type Database = {
       cuestionarios: {
         Row: {
           creado_en: string
+          es_de_examen: boolean
+          fecha_limite: string | null
           id: string
           titulo: string
           vinculo_id: string
         }
         Insert: {
           creado_en?: string
+          es_de_examen?: boolean
+          fecha_limite?: string | null
           id?: string
           titulo: string
           vinculo_id: string
         }
         Update: {
           creado_en?: string
+          es_de_examen?: boolean
+          fecha_limite?: string | null
           id?: string
           titulo?: string
           vinculo_id?: string
@@ -198,9 +204,13 @@ export type Database = {
           archivo_respuesta_path: string | null
           comentario_entrega: string | null
           creado_en: string
+          cuestionario_id: string | null
           estado: string
           fecha: string | null
           id: string
+          indicaciones: string | null
+          material_adicional_path: string | null
+          tipo: string
           titulo: string
           vinculo_id: string
         }
@@ -209,9 +219,13 @@ export type Database = {
           archivo_respuesta_path?: string | null
           comentario_entrega?: string | null
           creado_en?: string
+          cuestionario_id?: string | null
           estado?: string
           fecha?: string | null
           id?: string
+          indicaciones?: string | null
+          material_adicional_path?: string | null
+          tipo?: string
           titulo: string
           vinculo_id: string
         }
@@ -220,13 +234,24 @@ export type Database = {
           archivo_respuesta_path?: string | null
           comentario_entrega?: string | null
           creado_en?: string
+          cuestionario_id?: string | null
           estado?: string
           fecha?: string | null
           id?: string
+          indicaciones?: string | null
+          material_adicional_path?: string | null
+          tipo?: string
           titulo?: string
           vinculo_id?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "examenes_cuestionario_id_fkey"
+            columns: ["cuestionario_id"]
+            isOneToOne: false
+            referencedRelation: "cuestionarios"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "examenes_vinculo_id_fkey"
             columns: ["vinculo_id"]
@@ -312,6 +337,48 @@ export type Database = {
           },
           {
             foreignKeyName: "mensajes_vinculo_id_fkey"
+            columns: ["vinculo_id"]
+            isOneToOne: false
+            referencedRelation: "vinculos"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      notificaciones: {
+        Row: {
+          categoria: string
+          creado_en: string
+          id: string
+          leido: boolean
+          usuario_destino_id: string
+          vinculo_id: string
+        }
+        Insert: {
+          categoria: string
+          creado_en?: string
+          id?: string
+          leido?: boolean
+          usuario_destino_id: string
+          vinculo_id: string
+        }
+        Update: {
+          categoria?: string
+          creado_en?: string
+          id?: string
+          leido?: boolean
+          usuario_destino_id?: string
+          vinculo_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "notificaciones_usuario_destino_id_fkey"
+            columns: ["usuario_destino_id"]
+            isOneToOne: false
+            referencedRelation: "usuarios"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "notificaciones_vinculo_id_fkey"
             columns: ["vinculo_id"]
             isOneToOne: false
             referencedRelation: "vinculos"
@@ -527,6 +594,7 @@ export type Database = {
           estado: string
           fecha_entrega: string | null
           id: string
+          permite_entrega_tardia: boolean
           titulo: string
           vinculo_id: string
         }
@@ -539,6 +607,7 @@ export type Database = {
           estado?: string
           fecha_entrega?: string | null
           id?: string
+          permite_entrega_tardia?: boolean
           titulo: string
           vinculo_id: string
         }
@@ -551,6 +620,7 @@ export type Database = {
           estado?: string
           fecha_entrega?: string | null
           id?: string
+          permite_entrega_tardia?: boolean
           titulo?: string
           vinculo_id?: string
         }

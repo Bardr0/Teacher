@@ -32,5 +32,5 @@ export async function generarCodigo(opciones?: { usosMaximos?: number | null; fe
 }
 
 export async function usarCodigo(codigo: string) {
-  return invokeAndUnwrap('usar-codigo', { codigo });
+  return invokeAndUnwrap('canjear-codigo', { codigo });
 }

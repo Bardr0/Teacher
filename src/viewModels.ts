@@ -1,5 +1,5 @@
 import type { ChangeEvent } from 'react';
-import { fmtDate } from './utils';
+import { fmtDate, fmtRealDateTime } from './utils';
 
 export interface ItemView {
   id: number | string;
@@ -32,10 +32,22 @@ const REAL_STATUS_MAP: Record<string, { label: string; color: string; bg: string
   pendiente: { label: 'Pendiente', color: 'oklch(45% 0.1 80)', bg: 'oklch(94% 0.04 80)' },
   entregada: { label: 'Entregada', color: 'oklch(42% 0.1 250)', bg: 'oklch(94% 0.02 250)' },
   calificada: { label: 'Calificada', color: 'oklch(40% 0.1 165)', bg: 'oklch(94% 0.03 165)' },
+  vencida: { label: 'Vencida', color: 'oklch(45% 0.15 25)', bg: 'oklch(94% 0.03 25)' },
 };
 
 function fmtRealDate(value: string | null | undefined): string {
   return fmtDate(value ? String(value).slice(0, 10) : null);
+}
+
+// Única fuente de la lógica de corte de entrega tardía — la usan tanto
+// buildRealTareaView (estado visual) como TareasTab (si ofrecer "Entregar").
+// Misma semántica que la política RLS en 20260829120000: fecha_entrega ya es
+// un timestamptz real, así que es una comparación de instantes directa (ya
+// no hace falta truncar a día ni saber en qué huso horario está el usuario).
+export function tareaEstaVencida(t: any): boolean {
+  if (t.permite_entrega_tardia !== false) return false;
+  if (!t.fecha_entrega) return false;
+  return new Date() > new Date(t.fecha_entrega);
 }
 
 export function buildRealTareaView(
@@ -43,10 +55,11 @@ export function buildRealTareaView(
   onEntregar: (() => void) | null,
   onCalificar: (() => void) | null,
 ): ItemView {
-  const sm = REAL_STATUS_MAP[t.estado] ?? REAL_STATUS_MAP.pendiente;
+  const vencida = t.estado === 'pendiente' && tareaEstaVencida(t);
+  const sm = vencida ? REAL_STATUS_MAP.vencida : (REAL_STATUS_MAP[t.estado] ?? REAL_STATUS_MAP.pendiente);
   return {
     id: t.id, title: t.titulo, desc: t.descripcion ?? '',
-    due: fmtRealDate(t.fecha_entrega), assigned: fmtRealDate(t.creado_en),
+    due: fmtRealDateTime(t.fecha_entrega), assigned: fmtRealDate(t.creado_en),
     material: null, hasMaterial: false,
     statusLabel: sm.label, statusColor: sm.color, statusBg: sm.bg,
     grade: null, comment: null,
@@ -66,8 +79,8 @@ export function buildRealExamenView(
 ): ItemView {
   const sm = REAL_STATUS_MAP[t.estado] ?? REAL_STATUS_MAP.pendiente;
   return {
-    id: t.id, title: t.titulo, desc: '',
-    due: fmtRealDate(t.fecha), assigned: fmtRealDate(t.creado_en),
+    id: t.id, title: t.titulo, desc: t.indicaciones ?? '',
+    due: fmtRealDateTime(t.fecha), assigned: fmtRealDate(t.creado_en),
     material: null, hasMaterial: false,
     statusLabel: sm.label, statusColor: sm.color, statusBg: sm.bg,
     grade: null, comment: null,
